@@ -1175,8 +1175,7 @@ mod tests {
             assert_eq!(
                 expand_adam7_bits(stride, &info(6, line_no, width), bits_pp).collect::<Vec<_>>(),
                 expected(start, 2, 16),
-                "line_no: {}",
-                line_no
+                "line_no: {line_no}",
             );
 
             let start = (2 * line_no + 1) * width;

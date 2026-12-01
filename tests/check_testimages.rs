@@ -27,14 +27,14 @@ where
             print!("{}: ", path.display());
             match func(path.clone()) {
                 Ok(crc) => {
-                    results.insert(format!("{}", path.display()), format!("{}", crc));
-                    println!("{}", crc)
+                    results.insert(format!("{}", path.display()), format!("{crc}"));
+                    println!("{crc}")
                 }
                 Err(_) if path.file_name().unwrap().to_str().unwrap().starts_with('x') => {
                     expected_failures.push(format!("{}", path.display()));
                     println!("Expected failure")
                 }
-                err => panic!("{:?}", err),
+                err => panic!("{err:?}"),
             }
         }
     }
@@ -46,10 +46,7 @@ where
         let line = line.unwrap();
         let parts: Vec<_> = line.split(": ").collect();
         if parts.is_empty() {
-            panic!(
-                "Result file malformed, missing expected result in line {}",
-                line
-            );
+            panic!("Result file malformed, missing expected result in line {line}");
         }
         if parts[1] == "Expected failure" {
             failures.push(format!(
@@ -83,10 +80,9 @@ where
         assert_eq!(
             ref_results
                 .get(path)
-                .unwrap_or_else(|| panic!("reference for {} is missing, expected {}", path, crc)),
+                .unwrap_or_else(|| panic!("reference for {path} is missing, expected {crc}")),
             crc,
-            "{}",
-            path
+            "{path}",
         )
     }
 }
@@ -128,10 +124,8 @@ fn render_images_identity() {
         assert_eq!(
             img_data.len() * 8,
             bits,
-            "path: {} info: {:?} bits: {}",
+            "path: {} info: {info:?} bits: {bits}",
             path.display(),
-            info,
-            bits
         );
         let mut crc = Crc32::new();
         crc.update(&img_data);
@@ -154,10 +148,8 @@ fn render_images_alpha() {
         assert_eq!(
             img_data.len() * 8,
             bits,
-            "path: {} info: {:?} bits: {}",
+            "path: {} info: {info:?} bits: {bits}",
             path.display(),
-            info,
-            bits
         );
         let mut crc = Crc32::new();
         crc.update(&img_data);
@@ -190,10 +182,8 @@ fn apng_images() {
         let real_frames = reader.info().animation_control().unwrap().num_frames;
         // Print out frame info, helps with blessing the result file for new images.
         println!(
-            "file {}; images to decode: {}, per actl: {}",
+            "file {}; images to decode: {frame_count}, per actl: {real_frames}",
             path.display(),
-            frame_count,
-            real_frames
         );
 
         let mut crc = Crc32::new();

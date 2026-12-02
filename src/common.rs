@@ -227,7 +227,7 @@ impl fmt::Display for DisposeOp {
             DisposeOp::Background => "DISPOSE_OP_BACKGROUND",
             DisposeOp::Previous => "DISPOSE_OP_PREVIOUS",
         };
-        write!(f, "{}", name)
+        write!(f, "{name}")
     }
 }
 
@@ -258,7 +258,7 @@ impl fmt::Display for BlendOp {
             BlendOp::Source => "BLEND_OP_SOURCE",
             BlendOp::Over => "BLEND_OP_OVER",
         };
-        write!(f, "{}", name)
+        write!(f, "{name}")
     }
 }
 
@@ -1008,7 +1008,7 @@ impl fmt::Display for ParameterError {
         use ParameterErrorKind::*;
         match self.inner {
             ImageBufferSize { expected, actual } => {
-                write!(fmt, "wrong data size, expected {} got {}", expected, actual)
+                write!(fmt, "wrong data size, expected {expected} got {actual}")
             }
             PolledAfterEndOfImage => write!(fmt, "End of image has been reached"),
             PolledAfterFatalError => {

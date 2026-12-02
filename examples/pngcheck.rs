@@ -34,17 +34,14 @@ fn display_interlaced(i: bool) -> &'static str {
 
 fn display_image_type(bits: u8, color: png::ColorType) -> String {
     use png::ColorType::*;
-    format!(
-        "{}-bit {}",
-        bits,
-        match color {
-            Grayscale => "grayscale",
-            Rgb => "RGB",
-            Indexed => "palette",
-            GrayscaleAlpha => "grayscale+alpha",
-            Rgba => "RGB+alpha",
-        }
-    )
+    let color = match color {
+        Grayscale => "grayscale",
+        Rgb => "RGB",
+        Indexed => "palette",
+        GrayscaleAlpha => "grayscale+alpha",
+        Rgba => "RGB+alpha",
+    };
+    format!("{bits}-bit {color}")
 }
 // channels after expansion of tRNS
 fn final_channels(c: png::ColorType, trns: bool) -> u8 {
@@ -89,23 +86,19 @@ fn check_image<P: AsRef<Path>>(c: &Config, fname: P) -> io::Result<()> {
     );
     let display_error = |err| -> Result<_, io::Error> {
         if c.verbose {
-            println!(": {}", err);
-            print!("ERRORS DETECTED");
-            println!(" in {}", fname);
+            println!(": {err}");
+            println!("ERRORS DETECTED in {fname}");
         } else {
             if !c.quiet {
-                println!("ERROR: {}", fname)
+                println!("ERROR: {fname}")
             }
-            print!("{}: ", fname);
-            println!("{}", err);
+            println!("{fname}: {err}");
         }
         Ok(())
     };
 
     if c.verbose {
-        print!("File: ");
-        print!("{}", fname);
-        print!(" ({}) bytes", data.len())
+        print!("File: {fname} ({}) bytes", data.len())
     }
     loop {
         if buf.is_empty() {
@@ -115,7 +108,7 @@ fn check_image<P: AsRef<Path>>(c: &Config, fname: P) -> io::Result<()> {
 
             // EOF
             if n == 0 {
-                println!("ERROR: premature end of file {}", fname);
+                println!("ERROR: premature end of file {fname}");
                 break;
             }
             buf = &data[..n];
@@ -131,11 +124,8 @@ fn check_image<P: AsRef<Path>>(c: &Config, fname: P) -> io::Result<()> {
                     break;
                 }
                 if !c.verbose && !c.quiet {
-                    print!("OK: {}", fname);
                     println!(
-                        " ({}x{}, {}{}, {}, {:.1}%)",
-                        width,
-                        height,
+                        "OK: {fname} ({width}x{height}, {}{}, {}, {:.1}%)",
                         display_image_type(bits, color),
                         (if trns { "+trns" } else { "" }),
                         display_interlaced(interlaced),
@@ -143,12 +133,9 @@ fn check_image<P: AsRef<Path>>(c: &Config, fname: P) -> io::Result<()> {
                     )
                 } else if !c.quiet {
                     println!();
-                    print!("No errors detected ");
                     println!(
-                        "in {} ({} chunks, {:.1}% compression)",
-                        fname,
-                        n_chunks,
-                        100.0 * (1.0 - c_ratio!()),
+                        "No errors detected in {fname} ({n_chunks} chunks, {:.1}% compression)",
+                        100.0 * (1.0 - c_ratio!())
                     )
                 }
                 break;
@@ -162,12 +149,9 @@ fn check_image<P: AsRef<Path>>(c: &Config, fname: P) -> io::Result<()> {
                         if c.verbose {
                             let chunk = type_str;
                             println!();
-                            print!("  chunk ");
-                            print!("{:?}", chunk);
                             print!(
-                                " at offset {:#07x}, length {}",
-                                pos - 4, // subtract chunk name length
-                                len
+                                "  chunk {chunk:?} at offset {:#07x}, length {len}",
+                                pos - 4 // subtract chunk name length
                             )
                         }
                         match type_str {
@@ -191,9 +175,7 @@ fn check_image<P: AsRef<Path>>(c: &Config, fname: P) -> io::Result<()> {
                         if c.verbose {
                             println!();
                             print!(
-                                "    {} x {} image, {}{}, {}",
-                                width,
-                                height,
+                                "    {width} x {height} image, {}{}, {}",
                                 display_image_type(bits, color),
                                 (if trns { "+trns" } else { "" }),
                                 display_interlaced(interlaced),
@@ -203,7 +185,7 @@ fn check_image<P: AsRef<Path>>(c: &Config, fname: P) -> io::Result<()> {
                     ChunkComplete(chunk::acTL) => {
                         let actl = decoder.info().unwrap().animation_control.unwrap();
                         println!();
-                        print!("    {} frames, {} plays", actl.num_frames, actl.num_plays,);
+                        print!("    {} frames, {} plays", actl.num_frames, actl.num_plays);
                     }
                     ChunkComplete(chunk::fdAT) => {
                         let fctl = decoder.info().unwrap().frame_control.unwrap();
@@ -237,7 +219,7 @@ fn check_image<P: AsRef<Path>>(c: &Config, fname: P) -> io::Result<()> {
                     }
                     _ => (),
                 }
-                //println!("{} {:?}", n, res)
+                //println!("{n} {res:?}")
             }
             Err(err) => {
                 let _ = display_error(err);
@@ -248,21 +230,21 @@ fn check_image<P: AsRef<Path>>(c: &Config, fname: P) -> io::Result<()> {
     if c.text {
         println!("Parsed tEXt chunks:");
         for text_chunk in &decoder.info().unwrap().uncompressed_latin1_text {
-            println!("{:#?}", text_chunk);
+            println!("{text_chunk:#?}");
         }
 
         println!("Parsed zTXt chunks:");
         for text_chunk in &decoder.info().unwrap().compressed_latin1_text {
             let mut cloned_text_chunk = text_chunk.clone();
             cloned_text_chunk.decompress_text()?;
-            println!("{:#?}", cloned_text_chunk);
+            println!("{cloned_text_chunk:#?}");
         }
 
         println!("Parsed iTXt chunks:");
         for text_chunk in &decoder.info().unwrap().utf8_text {
             let mut cloned_text_chunk = text_chunk.clone();
             cloned_text_chunk.decompress_text()?;
-            println!("{:#?}", cloned_text_chunk);
+            println!("{cloned_text_chunk:#?}");
         }
     }
 
@@ -288,7 +270,7 @@ fn main() {
         };
 
         result.unwrap_or_else(|err| {
-            println!("{}: {}", file.display(), err);
+            println!("{}: {err}", file.display());
             std::process::exit(1)
         });
     }

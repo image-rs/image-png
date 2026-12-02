@@ -67,9 +67,9 @@ impl fmt::Display for EncodingError {
     fn fmt(&self, fmt: &mut fmt::Formatter) -> result::Result<(), fmt::Error> {
         use self::EncodingError::*;
         match self {
-            IoError(err) => write!(fmt, "{}", err),
-            Format(desc) => write!(fmt, "{}", desc),
-            Parameter(desc) => write!(fmt, "{}", desc),
+            IoError(err) => write!(fmt, "{err}"),
+            Format(desc) => write!(fmt, "{desc}"),
+            Parameter(desc) => write!(fmt, "{desc}"),
             LimitsExceeded => write!(fmt, "Limits are exceeded."),
         }
     }
@@ -84,11 +84,10 @@ impl fmt::Display for FormatError {
             ZeroFrames => write!(fmt, "Zero frames not allowed"),
             InvalidColorCombination(depth, color) => write!(
                 fmt,
-                "Invalid combination of bit-depth '{:?}' and color-type '{:?}'",
-                depth, color
+                "Invalid combination of bit-depth '{depth:?}' and color-type '{color:?}'",
             ),
             NoPalette => write!(fmt, "can't write indexed image without palette"),
-            WrittenTooMuch(index) => write!(fmt, "wrong data size, got {} bytes too many", index),
+            WrittenTooMuch(index) => write!(fmt, "wrong data size, got {index} bytes too many"),
             NotAnimated => write!(fmt, "not an animation"),
             OutOfBounds => write!(
                 fmt,
@@ -96,7 +95,7 @@ impl fmt::Display for FormatError {
             ),
             EndReached => write!(fmt, "all the frames have been already written"),
             MissingFrames => write!(fmt, "there are still frames to be written"),
-            MissingData(n) => write!(fmt, "there are still {} bytes to be written", n),
+            MissingData(n) => write!(fmt, "there are still {n} bytes to be written"),
             Unrecoverable => write!(
                 fmt,
                 "a previous error put the writer into an unrecoverable state"
@@ -2124,7 +2123,7 @@ mod tests {
     fn image_palette() -> Result<()> {
         for &bit_depth in &[1u8, 2, 4, 8] {
             // Do a reference decoding, choose a fitting palette image from pngsuite
-            let path = format!("tests/pngsuite/basn3p0{}.png", bit_depth);
+            let path = format!("tests/pngsuite/basn3p0{bit_depth}.png");
             let decoder = Decoder::new(BufReader::new(File::open(&path).unwrap()));
             let mut reader = decoder.read_info().unwrap();
 
@@ -2166,7 +2165,7 @@ mod tests {
         for &bit_depth in &[1u8, 2, 4, 8] {
             for compress in &[NoCompression, FdeflateUltraFast, Level(4)] {
                 // Get ourselves some data for the depth.
-                let path = format!("tests/pngsuite/basn3p0{}.png", bit_depth);
+                let path = format!("tests/pngsuite/basn3p0{bit_depth}.png");
                 let decoder = Decoder::new(BufReader::new(File::open(&path).unwrap()));
                 let mut reader = decoder.read_info().unwrap();
                 let mut decoded_pixels = vec![0; reader.output_buffer_size().unwrap()];
@@ -2427,7 +2426,7 @@ mod tests {
             assert_eq!(info.height, 4);
             let mut dest = vec![0; pixel.len()];
             reader.next_frame(&mut dest)?;
-            assert_eq!(dest, pixel, "Deviation with filter type {:?}", filter);
+            assert_eq!(dest, pixel, "Deviation with filter type {filter:?}");
 
             Ok(())
         };
@@ -2461,8 +2460,7 @@ mod tests {
             assert_eq!(
                 reader.info().gamma(),
                 gamma,
-                "Deviation with gamma {:?}",
-                gamma
+                "Deviation with gamma {gamma:?}",
             );
             let mut dest = vec![0; pixel.len()];
             let info = reader.next_frame(&mut dest)?;

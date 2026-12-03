@@ -52,6 +52,10 @@ impl<R: BufRead> ReadDecoder<R> {
         self.decoder.set_ignore_iccp_chunk(ignore_iccp_chunk);
     }
 
+    pub fn set_ignore_exif_chunk(&mut self, ignore_exif_chunk: bool) {
+        self.decoder.set_ignore_exif_chunk(ignore_exif_chunk);
+    }
+
     pub fn ignore_checksums(&mut self, ignore_checksums: bool) {
         self.decoder.set_ignore_adler32(ignore_checksums);
         self.decoder.set_ignore_crc(ignore_checksums);

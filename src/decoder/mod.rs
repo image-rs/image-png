@@ -281,6 +281,12 @@ impl<R: BufRead> Decoder<R> {
         self.read_decoder.set_ignore_iccp_chunk(ignore_iccp_chunk);
     }
 
+    /// An ignored chunk is skipped without being loaded into memory, unless it is also listed in
+    /// `DecodeOptions::set_captured_chunks`.
+    pub fn set_ignore_exif_chunk(&mut self, ignore_exif_chunk: bool) {
+        self.read_decoder.set_ignore_exif_chunk(ignore_exif_chunk);
+    }
+
     /// Set the decoder to ignore and not verify the Adler-32 checksum
     /// and CRC code.
     pub fn ignore_checksums(&mut self, ignore_checksums: bool) {

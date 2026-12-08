@@ -898,6 +898,11 @@ impl StreamingDecoder {
             }
             U32ValueKind::Type { length } => {
                 let type_str = ChunkType(bytes);
+                if length > i32::MAX as u32 {
+                    return Err(DecodingError::Format(
+                        FormatErrorInner::ChunkLengthWrong { kind: type_str }.into(),
+                    ));
+                }
                 if self.info.is_none() && type_str != IHDR {
                     return Err(DecodingError::Format(
                         FormatErrorInner::ChunkBeforeIhdr { kind: type_str }.into(),
@@ -3808,6 +3813,31 @@ mod tests {
             let output_info = reader.next_frame(&mut buf).unwrap();
             assert_eq!(output_info.color_type, color_type);
             assert!(reader.info().trns.is_none());
+        }
+    }
+
+    #[test]
+    fn test_rejects_chunk_length_exceeding_u31() {
+        for chunk_type in [*b"uNKn", *b"IDAT"] {
+            let mut png = Vec::new();
+            write_png_sig(&mut png);
+            write_ihdr(&mut png, 1, 1, 8, crate::ColorType::Grayscale as u8, 0);
+            png.write_u32::<byteorder::BigEndian>(0x8000_0000).unwrap();
+            png.write_all(&chunk_type).unwrap();
+
+            let err = Decoder::new(Cursor::new(png))
+                .read_info()
+                .err()
+                .expect("expected format error for >2^31-1 chunk length");
+            assert!(
+                matches!(
+                    err,
+                    DecodingError::Format(super::FormatError {
+                        inner: super::FormatErrorInner::ChunkLengthWrong { kind }
+                    }) if kind == ChunkType(chunk_type)
+                ),
+                "unexpected error for {chunk_type:?}: {err:?}"
+            );
         }
     }
 }

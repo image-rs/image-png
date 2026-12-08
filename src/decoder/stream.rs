@@ -976,6 +976,12 @@ impl StreamingDecoder {
                                 .into(),
                             ));
                         }
+                        let info = self.info.as_ref().unwrap();
+                        if info.color_type == ColorType::Indexed && info.palette.is_none() {
+                            return Err(DecodingError::Format(
+                                FormatErrorInner::PaletteRequired.into(),
+                            ));
+                        }
                         self.have_idat = true;
                         self.current_chunk.action = ChunkAction::Process;
                         Some(State::ImageData(type_str))
@@ -3839,5 +3845,28 @@ mod tests {
                 "unexpected error for {chunk_type:?}: {err:?}"
             );
         }
+    }
+
+    #[test]
+    fn test_indexed_without_plte_rejected() {
+        let mut png = Vec::new();
+        write_png_sig(&mut png);
+        write_ihdr(&mut png, 1, 1, 8, crate::ColorType::Indexed as u8, 0);
+        write_chunk(&mut png, b"IDAT", &store_only_zlib(&[0, 0]));
+        write_iend(&mut png);
+
+        let err = Decoder::new(Cursor::new(png))
+            .read_info()
+            .err()
+            .expect("expected PaletteRequired error");
+        assert!(
+            matches!(
+                err,
+                DecodingError::Format(super::FormatError {
+                    inner: super::FormatErrorInner::PaletteRequired
+                })
+            ),
+            "unexpected error: {err:?}"
+        );
     }
 }

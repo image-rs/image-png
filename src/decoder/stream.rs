@@ -1143,7 +1143,10 @@ impl StreamingDecoder {
             // Critical non-data chunks.
             IHDR => self.parse_ihdr(),
             chunk::PLTE => self.parse_plte(),
-            chunk::IEND => Ok(()), // TODO: Check chunk size.
+            chunk::IEND if !self.have_idat => Err(DecodingError::Format(
+                FormatErrorInner::MissingImageData.into(),
+            )),
+            chunk::IEND => Ok(()),
 
             // Data chunks handled separately.
             chunk::IDAT => Ok(()),
@@ -3839,5 +3842,35 @@ mod tests {
                 "unexpected error for {chunk_type:?}: {err:?}"
             );
         }
+    }
+
+    #[test]
+    fn test_streaming_decoder_rejects_iend_before_idat() {
+        let mut png = Vec::new();
+        write_png_sig(&mut png);
+        write_ihdr(&mut png, 1, 1, 8, crate::ColorType::Grayscale as u8, 0);
+        write_iend(&mut png);
+
+        let mut decoder = super::StreamingDecoder::new();
+        let mut pos = 0;
+        let err = loop {
+            match decoder.update(&png[pos..], None) {
+                Ok((0, decoded)) => panic!("stalled with {decoded:?}"),
+                Ok((n, super::Decoded::ChunkComplete(crate::chunk::IEND))) => {
+                    panic!("accepted IEND before IDAT after {n} bytes");
+                }
+                Ok((n, _)) => pos += n,
+                Err(err) => break err,
+            }
+        };
+        assert!(
+            matches!(
+                err,
+                DecodingError::Format(super::FormatError {
+                    inner: super::FormatErrorInner::MissingImageData
+                })
+            ),
+            "unexpected error: {err:?}"
+        );
     }
 }

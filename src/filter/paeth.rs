@@ -234,18 +234,6 @@ mod paeth_aarch64 {
                 curr[i + 1].wrapping_add(filter_paeth(curr[i - 2], prev[i + 1], prev[i - 2]));
             curr[i + 2] =
                 curr[i + 2].wrapping_add(filter_paeth(curr[i - 1], prev[i + 2], prev[i - 1]));
-        } else {
-            let mut a = [0u8; 3];
-            let mut c = [0u8; 3];
-            let mut i = 0;
-            while i < n {
-                curr[i] = curr[i].wrapping_add(filter_paeth(a[0], prev[i], c[0]));
-                curr[i + 1] = curr[i + 1].wrapping_add(filter_paeth(a[1], prev[i + 1], c[1]));
-                curr[i + 2] = curr[i + 2].wrapping_add(filter_paeth(a[2], prev[i + 2], c[2]));
-                a = [curr[i], curr[i + 1], curr[i + 2]];
-                c = [prev[i], prev[i + 1], prev[i + 2]];
-                i += 3;
-            }
         }
     }
 
@@ -386,7 +374,24 @@ pub(super) fn unfilter(tbpp: BytesPerPixel, previous: &[u8], current: &mut [u8])
             }
             #[cfg(target_arch = "aarch64")]
             {
-                paeth_aarch64::unfilter_paeth3_swpipe(previous, current);
+                let n = current.len().min(previous.len());
+                if n >= 15 {
+                    paeth_aarch64::unfilter_paeth3_swpipe(previous, current);
+                    return;
+                }
+                let mut a_bpp = [0; 3];
+                let mut c_bpp = [0; 3];
+                // Unrolled per channel: `for i in 0..3` is 33-52% slower at 2-4 px on Neoverse-V2.
+                for (c, p) in current[..n]
+                    .chunks_exact_mut(3)
+                    .zip(previous[..n].chunks_exact(3))
+                {
+                    c[0] = c[0].wrapping_add(filter_paeth(a_bpp[0], p[0], c_bpp[0]));
+                    c[1] = c[1].wrapping_add(filter_paeth(a_bpp[1], p[1], c_bpp[1]));
+                    c[2] = c[2].wrapping_add(filter_paeth(a_bpp[2], p[2], c_bpp[2]));
+                    a_bpp = [c[0], c[1], c[2]];
+                    c_bpp = [p[0], p[1], p[2]];
+                }
                 return;
             }
             let mut a_bpp = [0; 3];
@@ -416,7 +421,44 @@ pub(super) fn unfilter(tbpp: BytesPerPixel, previous: &[u8], current: &mut [u8])
             }
             #[cfg(target_arch = "aarch64")]
             {
-                paeth_aarch64::unfilter_paeth4_swpipe(previous, current);
+                let n = current.len().min(previous.len());
+                if n >= 36 {
+                    paeth_aarch64::unfilter_paeth4_swpipe(previous, current);
+                    return;
+                }
+                // Rows under 9 px keep a scalar loop: `unfilter_paeth4_swpipe` is slower on them on
+                // Apple M4. The loop is written twice (1-2 px here, 3-8 px below) because one
+                // shared loop decodes images 7-8 px wide up to 12% slower than the portable loop on
+                // M4 (rustc 1.99.1 and 1.100.1).
+                if n < 12 {
+                    let mut a_bpp = [0; 4];
+                    let mut c_bpp = [0; 4];
+                    for (c, p) in current[..n]
+                        .chunks_exact_mut(4)
+                        .zip(previous[..n].chunks_exact(4))
+                    {
+                        c[0] = c[0].wrapping_add(filter_paeth(a_bpp[0], p[0], c_bpp[0]));
+                        c[1] = c[1].wrapping_add(filter_paeth(a_bpp[1], p[1], c_bpp[1]));
+                        c[2] = c[2].wrapping_add(filter_paeth(a_bpp[2], p[2], c_bpp[2]));
+                        c[3] = c[3].wrapping_add(filter_paeth(a_bpp[3], p[3], c_bpp[3]));
+                        a_bpp = [c[0], c[1], c[2], c[3]];
+                        c_bpp = [p[0], p[1], p[2], p[3]];
+                    }
+                    return;
+                }
+                let mut a_bpp = [0; 4];
+                let mut c_bpp = [0; 4];
+                for (c, p) in current[..n]
+                    .chunks_exact_mut(4)
+                    .zip(previous[..n].chunks_exact(4))
+                {
+                    c[0] = c[0].wrapping_add(filter_paeth(a_bpp[0], p[0], c_bpp[0]));
+                    c[1] = c[1].wrapping_add(filter_paeth(a_bpp[1], p[1], c_bpp[1]));
+                    c[2] = c[2].wrapping_add(filter_paeth(a_bpp[2], p[2], c_bpp[2]));
+                    c[3] = c[3].wrapping_add(filter_paeth(a_bpp[3], p[3], c_bpp[3]));
+                    a_bpp = [c[0], c[1], c[2], c[3]];
+                    c_bpp = [p[0], p[1], p[2], p[3]];
+                }
                 return;
             }
 

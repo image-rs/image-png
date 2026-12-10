@@ -1423,7 +1423,11 @@ impl StreamingDecoder {
                     ));
                 }
                 if bit_depth < 16 {
-                    vec[0] = vec[1];
+                    // The spec says that "if the image bit depth is less than 16, the least
+                    // significant bits are used [...] decoders must mask the other bits to 0
+                    // before the value is used."  This matters for bit depths 1, 2 and 4.
+                    let mask = ((1u16 << bit_depth) - 1) as u8;
+                    vec[0] = vec[1] & mask;
                     vec.truncate(1);
                 }
                 info.trns = Some(Cow::Owned(vec));
@@ -3747,6 +3751,35 @@ mod tests {
         decoder.set_limits(Limits { bytes: 10 });
         let result = decoder.read_info();
         assert!(matches!(result, Err(DecodingError::LimitsExceeded)));
+    }
+
+    /// For grayscale images with bit depth below 8 the `tRNS` sample has to be masked to the
+    /// image bit depth before use (PNG spec, section 11.3.1.1 `tRNS`).  libpng does this too.
+    #[test]
+    fn test_trns_gray_low_bit_depth_is_masked() {
+        for (bit_depth, trns_sample, white) in [
+            (1u8, 0x0003u16, 0b1000_0000u8),
+            (2, 0x00ff, 0b1100_0000),
+            (4, 0x001f, 0b1111_0000),
+        ] {
+            // One row: filter byte 0, then the first pixel is white (all ones) and the rest is 0.
+            let frame_data = store_only_zlib(&[0, white]);
+
+            let mut png = Vec::new();
+            write_png_sig(&mut png);
+            write_ihdr(&mut png, 2, 1, bit_depth, /* grayscale */ 0, 0);
+            write_chunk(&mut png, b"tRNS", &trns_sample.to_be_bytes());
+            write_chunk(&mut png, b"IDAT", &frame_data);
+            write_iend(&mut png);
+
+            let mut decoder = Decoder::new(Cursor::new(png));
+            decoder.set_transformations(crate::Transformations::EXPAND);
+            let mut reader = decoder.read_info().unwrap();
+            let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+            reader.next_frame(&mut buf).unwrap();
+            // White pixel matches the masked `tRNS` value, so it is transparent; black is opaque.
+            assert_eq!(&buf[..4], &[255, 0, 0, 255], "bit depth {bit_depth}");
+        }
     }
 
     /// Regression test for a `tRNS` chunk that appears after the `IDAT` chunk (which the PNG

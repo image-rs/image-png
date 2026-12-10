@@ -77,7 +77,6 @@ fn check_image<P: AsRef<Path>>(c: &Config, fname: P) -> io::Result<()> {
     let mut interlaced = false;
     let mut compressed_size = 0;
     let mut n_chunks = 0;
-    let mut have_idat = false;
     macro_rules! c_ratio(
         // TODO add palette entries to compressed_size
         () => ({
@@ -122,14 +121,6 @@ fn check_image<P: AsRef<Path>>(c: &Config, fname: P) -> io::Result<()> {
         }
         match decoder.update(buf, None) {
             Ok((_, ChunkComplete(chunk::IEND))) => {
-                if !have_idat {
-                    // This isn't beautiful. But it works.
-                    display_error(png::DecodingError::IoError(io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        "IDAT chunk missing",
-                    )))?;
-                    break;
-                }
                 if !c.verbose && !c.quiet {
                     print!("OK: {}", fname);
                     println!(
@@ -172,8 +163,7 @@ fn check_image<P: AsRef<Path>>(c: &Config, fname: P) -> io::Result<()> {
                         }
                         match type_str {
                             chunk::IDAT => {
-                                have_idat = true;
-                                compressed_size += len
+                                compressed_size += len;
                             }
                             chunk::tRNS => {
                                 trns = true;

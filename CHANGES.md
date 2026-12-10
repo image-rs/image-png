@@ -15,6 +15,12 @@
   non-interlaced IDAT bytes, producing a PNG that every decoder (including
   this crate's own) rejected with `UnknownFilterMethod(n)`. Interlaced
   (Adam7) encoding is a distinct feature that is not yet implemented.
+* `ZTXtChunk::get_text` and `ITXtChunk::get_text` now apply
+  `DECOMPRESSION_LIMIT` (2 MiB), like `decompress_text` already did, instead
+  of inflating the compressed text without any bound. The same limit applies
+  when an `iTXt` chunk whose text is still compressed is encoded with
+  `compressed = false`. Call `decompress_text_with_limit` first to read a
+  larger text.
 
 ## 0.18.1
 

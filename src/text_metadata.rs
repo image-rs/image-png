@@ -182,6 +182,18 @@ fn decode_ascii(text: &[u8]) -> Result<&str, TextDecodingError> {
     }
 }
 
+/// Inflates the zlib stream of a compressed text field, refusing to produce more than `limit`
+/// bytes. The compressed bytes come from the PNG being decoded, so they must never drive the
+/// size of the output on their own.
+fn decompress_bounded(compressed: &[u8], limit: usize) -> Result<Vec<u8>, TextDecodingError> {
+    fdeflate::decompress_to_vec_bounded(compressed, limit).map_err(|err| match err {
+        BoundedDecompressionError::OutputTooLarge { .. } => {
+            TextDecodingError::OutOfDecompressionSpace
+        }
+        _ => TextDecodingError::InflationError,
+    })
+}
+
 impl TEXtChunk {
     /// Constructs a new TEXtChunk.
     /// Not sure whether it should take &str or String.
@@ -281,17 +293,7 @@ impl ZTXtChunk {
     pub fn decompress_text_with_limit(&mut self, limit: usize) -> Result<(), DecodingError> {
         match &self.text {
             OptCompressed::Compressed(v) => {
-                let uncompressed_raw = match fdeflate::decompress_to_vec_bounded(&v[..], limit) {
-                    Ok(s) => s,
-                    Err(BoundedDecompressionError::OutputTooLarge { .. }) => {
-                        return Err(DecodingError::from(
-                            TextDecodingError::OutOfDecompressionSpace,
-                        ));
-                    }
-                    Err(_) => {
-                        return Err(DecodingError::from(TextDecodingError::InflationError));
-                    }
-                };
+                let uncompressed_raw = decompress_bounded(v, limit)?;
                 self.text = OptCompressed::Uncompressed(decode_iso_8859_1(&uncompressed_raw));
             }
             OptCompressed::Uncompressed(_) => {}
@@ -299,13 +301,13 @@ impl ZTXtChunk {
         Ok(())
     }
 
-    /// Decompresses the inner text, and returns it as a `String`.
+    /// Decompresses the inner text, and returns it as a `String`. Can only handle decompressed
+    /// text up to `DECOMPRESSION_LIMIT` bytes.
     /// If decompression uses more the 2MiB, first call decompress with limit, and then this method.
     pub fn get_text(&self) -> Result<String, DecodingError> {
         match &self.text {
             OptCompressed::Compressed(v) => {
-                let uncompressed_raw = fdeflate::decompress_to_vec(v)
-                    .map_err(|_| DecodingError::from(TextDecodingError::InflationError))?;
+                let uncompressed_raw = decompress_bounded(v, DECOMPRESSION_LIMIT)?;
                 Ok(decode_iso_8859_1(&uncompressed_raw))
             }
             OptCompressed::Uncompressed(s) => Ok(s.clone()),
@@ -451,17 +453,7 @@ impl ITXtChunk {
     pub fn decompress_text_with_limit(&mut self, limit: usize) -> Result<(), DecodingError> {
         match &self.text {
             OptCompressed::Compressed(v) => {
-                let uncompressed_raw = match fdeflate::decompress_to_vec_bounded(v, limit) {
-                    Ok(s) => s,
-                    Err(BoundedDecompressionError::OutputTooLarge { .. }) => {
-                        return Err(DecodingError::from(
-                            TextDecodingError::OutOfDecompressionSpace,
-                        ));
-                    }
-                    Err(_) => {
-                        return Err(DecodingError::from(TextDecodingError::InflationError));
-                    }
-                };
+                let uncompressed_raw = decompress_bounded(v, limit)?;
                 self.text = OptCompressed::Uncompressed(
                     String::from_utf8(uncompressed_raw)
                         .map_err(|_| TextDecodingError::Unrepresentable)?,
@@ -472,13 +464,13 @@ impl ITXtChunk {
         Ok(())
     }
 
-    /// Decompresses the inner text, and returns it as a `String`.
+    /// Decompresses the inner text, and returns it as a `String`. Can only handle decompressed
+    /// text up to `DECOMPRESSION_LIMIT` bytes.
     /// If decompression takes more than 2 MiB, try `decompress_text_with_limit` followed by this method.
     pub fn get_text(&self) -> Result<String, DecodingError> {
         match &self.text {
             OptCompressed::Compressed(v) => {
-                let uncompressed_raw = fdeflate::decompress_to_vec(v)
-                    .map_err(|_| DecodingError::from(TextDecodingError::InflationError))?;
+                let uncompressed_raw = decompress_bounded(v, DECOMPRESSION_LIMIT)?;
                 String::from_utf8(uncompressed_raw)
                     .map_err(|_| TextDecodingError::Unrepresentable.into())
             }
@@ -565,8 +557,13 @@ impl EncodableTextChunk for ITXtChunk {
         } else {
             match &self.text {
                 OptCompressed::Compressed(v) => {
-                    let uncompressed_raw = fdeflate::decompress_to_vec(v)
-                        .map_err(|_| EncodingError::from(TextEncodingError::CompressionError))?;
+                    let uncompressed_raw =
+                        decompress_bounded(v, DECOMPRESSION_LIMIT).map_err(|err| match err {
+                            TextDecodingError::OutOfDecompressionSpace => {
+                                EncodingError::LimitsExceeded
+                            }
+                            _ => EncodingError::from(TextEncodingError::CompressionError),
+                        })?;
                     data.extend_from_slice(&uncompressed_raw[..]);
                 }
                 OptCompressed::Uncompressed(s) => {
@@ -576,5 +573,73 @@ impl EncodableTextChunk for ITXtChunk {
         }
 
         encoder::write_chunk(w, chunk::iTXt, &data)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Returns a zlib stream that inflates to `len` bytes of ASCII `a`.
+    fn compressed_text(len: usize) -> Vec<u8> {
+        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
+        encoder.write_all(&vec![b'a'; len]).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    #[test]
+    fn test_ztxt_get_text_applies_decompression_limit() {
+        let chunk = ZTXtChunk::decode(b"Comment", 0, &compressed_text(16)).unwrap();
+        assert_eq!(chunk.get_text().unwrap(), "a".repeat(16));
+
+        let mut chunk =
+            ZTXtChunk::decode(b"Comment", 0, &compressed_text(DECOMPRESSION_LIMIT + 1)).unwrap();
+        assert!(matches!(chunk.get_text(), Err(DecodingError::Format(_))));
+
+        // Larger texts are still reachable through an explicit, caller-chosen limit.
+        chunk
+            .decompress_text_with_limit(DECOMPRESSION_LIMIT + 1)
+            .unwrap();
+        assert_eq!(chunk.get_text().unwrap().len(), DECOMPRESSION_LIMIT + 1);
+    }
+
+    #[test]
+    fn test_itxt_get_text_applies_decompression_limit() {
+        let chunk = ITXtChunk::decode(b"Comment", 1, 0, b"", b"", &compressed_text(16)).unwrap();
+        assert_eq!(chunk.get_text().unwrap(), "a".repeat(16));
+
+        let mut chunk = ITXtChunk::decode(
+            b"Comment",
+            1,
+            0,
+            b"",
+            b"",
+            &compressed_text(DECOMPRESSION_LIMIT + 1),
+        )
+        .unwrap();
+        assert!(matches!(chunk.get_text(), Err(DecodingError::Format(_))));
+
+        chunk
+            .decompress_text_with_limit(DECOMPRESSION_LIMIT + 1)
+            .unwrap();
+        assert_eq!(chunk.get_text().unwrap().len(), DECOMPRESSION_LIMIT + 1);
+    }
+
+    #[test]
+    fn test_itxt_encode_uncompressed_applies_decompression_limit() {
+        let mut chunk = ITXtChunk::decode(
+            b"Comment",
+            1,
+            0,
+            b"",
+            b"",
+            &compressed_text(DECOMPRESSION_LIMIT + 1),
+        )
+        .unwrap();
+        chunk.compressed = false;
+        assert!(matches!(
+            chunk.encode(&mut Vec::new()),
+            Err(EncodingError::LimitsExceeded)
+        ));
     }
 }

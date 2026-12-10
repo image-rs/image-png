@@ -55,9 +55,8 @@ criterion_group!(benches, expand_paletted_all);
 criterion_main!(benches);
 
 fn get_random_bytes<R: Rng>(rng: &mut R, n: usize) -> Vec<u8> {
-    use rand::TryRngCore;
     let mut result = vec![0u8; n];
-    rng.try_fill_bytes(result.as_mut_slice()).unwrap();
+    rng.fill_bytes(result.as_mut_slice());
     result
 }
 

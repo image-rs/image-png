@@ -52,6 +52,7 @@ enum FormatErrorKind {
     Unrecoverable,
     BadTextEncoding(TextEncodingError),
     InterlacedEncodingUnsupported,
+    DimensionsTooLarge,
 }
 
 impl error::Error for EncodingError {
@@ -115,6 +116,7 @@ impl fmt::Display for FormatError {
                 fmt,
                 "Interlaced (Adam7) encoding is not yet supported; set `info.interlaced = false`"
             ),
+            DimensionsTooLarge => write!(fmt, "Width and height must not exceed {}", i32::MAX),
         }
     }
 }
@@ -596,6 +598,15 @@ impl<W: Write> Writer<W> {
 
         if self.info.height == 0 {
             return Err(EncodingError::Format(FormatErrorKind::ZeroHeight.into()));
+        }
+
+        // IHDR stores width and height as PNG four-byte unsigned integers, whose range stops at
+        // 2^31-1. libpng refuses larger values with "PNG unsigned integer out of range", so
+        // writing them produces a file that other decoders will not read.
+        if self.info.width > i32::MAX as u32 || self.info.height > i32::MAX as u32 {
+            return Err(EncodingError::Format(
+                FormatErrorKind::DimensionsTooLarge.into(),
+            ));
         }
 
         if self
@@ -1951,6 +1962,25 @@ mod tests {
     use std::cmp;
     use std::fs::File;
     use std::io::Cursor;
+
+    #[test]
+    fn rejects_dimensions_exceeding_u31() {
+        for (width, height) in [(0x8000_0000, 1), (1, 0x8000_0000)] {
+            let mut data = Vec::new();
+            let err = Encoder::new(&mut data, width, height)
+                .write_header()
+                .err()
+                .expect("expected format error for >2^31-1 dimension");
+            assert!(
+                matches!(err, EncodingError::Format(_)),
+                "unexpected error for {width}x{height}: {err:?}"
+            );
+            assert!(
+                !data.starts_with(&[137, 80, 78, 71]),
+                "{width}x{height} still emitted a PNG signature"
+            );
+        }
+    }
 
     #[test]
     fn fdat_chunk_matches_contiguous_chunk() {

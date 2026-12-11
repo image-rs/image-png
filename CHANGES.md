@@ -9,12 +9,20 @@
 
 ### Fixes
 
+* Reject image dimensions above 2^31-1 on both sides of the crate. `width` and
+  `height` are PNG four-byte unsigned integers, so larger values are not
+  representable; the decoder now fails IHDR parsing with `InvalidDimensions`
+  and the encoder fails `write_header` with `DimensionsTooLarge` instead of
+  emitting a file that libpng rejects as "PNG unsigned integer out of range".
+  ([#731])
 * Reject `Encoder::with_info` calls whose `info.interlaced` is `true` with
   a clear `InterlacedEncodingUnsupported` format error. Previously the IHDR
   was written with `interlace_method = 1` but `write_image_data` wrote
   non-interlaced IDAT bytes, producing a PNG that every decoder (including
   this crate's own) rejected with `UnknownFilterMethod(n)`. Interlaced
   (Adam7) encoding is a distinct feature that is not yet implemented.
+
+[#731]: https://github.com/image-rs/image-png/issues/731
 
 ## 0.18.1
 

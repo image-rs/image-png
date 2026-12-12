@@ -6,6 +6,9 @@
   image's offset relative to a larger page or screen. The parsed value is
   exposed as `Info::image_offset` and can be set on the encoder via
   `Encoder::set_image_offset`. ([#645])
+* Added `set_ignore_exif_chunk` to `Decoder`, `StreamingDecoder` and
+  `DecodeOptions`. An ignored `eXIf` chunk is skipped without being loaded
+  into memory.
 
 ### Fixes
 

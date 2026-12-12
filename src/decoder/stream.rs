@@ -470,6 +470,7 @@ pub struct DecodeOptions {
     ignore_crc: bool,
     ignore_text_chunk: bool,
     ignore_iccp_chunk: bool,
+    ignore_exif_chunk: bool,
     skip_ancillary_crc_failures: bool,
     captured_chunks: HashSet<ChunkType>,
 }
@@ -481,6 +482,7 @@ impl Default for DecodeOptions {
             ignore_crc: false,
             ignore_text_chunk: false,
             ignore_iccp_chunk: false,
+            ignore_exif_chunk: false,
             skip_ancillary_crc_failures: true,
             captured_chunks: HashSet::new(),
         }
@@ -521,6 +523,11 @@ impl DecodeOptions {
     /// Defaults to `false`.
     pub fn set_ignore_iccp_chunk(&mut self, ignore_iccp_chunk: bool) {
         self.ignore_iccp_chunk = ignore_iccp_chunk;
+    }
+
+    /// Defaults to `false`.
+    pub fn set_ignore_exif_chunk(&mut self, ignore_exif_chunk: bool) {
+        self.ignore_exif_chunk = ignore_exif_chunk;
     }
 
     /// Ignore ancillary chunks if CRC fails
@@ -668,6 +675,10 @@ impl StreamingDecoder {
 
     pub fn set_ignore_iccp_chunk(&mut self, ignore_iccp_chunk: bool) {
         self.decode_options.set_ignore_iccp_chunk(ignore_iccp_chunk);
+    }
+
+    pub fn set_ignore_exif_chunk(&mut self, ignore_exif_chunk: bool) {
+        self.decode_options.set_ignore_exif_chunk(ignore_exif_chunk);
     }
 
     /// Return whether the decoder is set to ignore the Adler-32 checksum.
@@ -1090,7 +1101,7 @@ impl StreamingDecoder {
             chunk::bKGD => 1..=6,
 
             // Unbounded size chunks
-            chunk::eXIf => 0..=u32::MAX >> 1, // TODO: allow skipping.
+            chunk::eXIf if !self.decode_options.ignore_exif_chunk => 0..=u32::MAX >> 1,
             chunk::iCCP if !self.decode_options.ignore_iccp_chunk => 0..=u32::MAX >> 1,
             chunk::tEXt if !self.decode_options.ignore_text_chunk => 0..=u32::MAX >> 1,
             chunk::zTXt if !self.decode_options.ignore_text_chunk => 0..=u32::MAX >> 1,
@@ -2508,6 +2519,53 @@ mod tests {
         let info = reader.info();
         let exif = info.exif_metadata.as_ref().unwrap().as_ref();
         assert_eq!(exif.len(), 90);
+    }
+
+    #[test]
+    fn test_ignore_exif_chunk() {
+        let decode = |ignore_exif_chunk: bool| {
+            let mut decoder = crate::Decoder::new(BufReader::new(
+                File::open("tests/bugfixes/F-exif-chunk-early.png").unwrap(),
+            ));
+            decoder.set_ignore_exif_chunk(ignore_exif_chunk);
+            let mut reader = decoder.read_info().unwrap();
+            let exif_metadata = reader.info().exif_metadata.clone();
+            let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+            reader.next_frame(&mut pixels).unwrap();
+            (exif_metadata, pixels)
+        };
+
+        let (exif_metadata, pixels) = decode(false);
+        assert!(exif_metadata.is_some());
+
+        let (ignored_exif_metadata, ignored_pixels) = decode(true);
+        assert!(ignored_exif_metadata.is_none());
+        assert_eq!(pixels, ignored_pixels);
+    }
+
+    #[test]
+    fn test_ignore_exif_chunk_above_limits() {
+        let width = 16;
+        let mut png = Vec::new();
+        write_png_sig(&mut png);
+        write_rgba8_ihdr_with_width(&mut png, width);
+        write_chunk(&mut png, b"eXIf", &vec![0; 1024 * 1024]);
+        write_chunk(
+            &mut png,
+            b"IDAT",
+            &generate_rgba8_with_width_and_height(width, width),
+        );
+        write_iend(&mut png);
+        let limits = Limits { bytes: 64 * 1024 };
+
+        let decoder = Decoder::new_with_limits(Cursor::new(&png), limits);
+        let result = decoder.read_info();
+        assert!(matches!(result, Err(DecodingError::LimitsExceeded)));
+
+        let mut decoder = Decoder::new_with_limits(Cursor::new(&png), limits);
+        decoder.set_ignore_exif_chunk(true);
+        let reader = decoder.read_info().unwrap();
+        assert!(reader.info().exif_metadata.is_none());
     }
 
     /// Tests what happens then [`Reader.finish`] is called twice.

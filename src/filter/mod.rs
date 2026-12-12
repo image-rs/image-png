@@ -645,8 +645,7 @@ mod test {
             unfilter(kind, bpp, &previous, &mut output);
             assert_eq!(
                 output, expected,
-                "Filtering {:?} with {:?} does not roundtrip",
-                bpp, kind
+                "Filtering {bpp:?} with {kind:?} does not roundtrip",
             );
         };
 
@@ -688,8 +687,7 @@ mod test {
             unfilter(kind, bpp, &previous, &mut output);
             assert_eq!(
                 output, expected,
-                "Filtering {:?} with {:?} does not roundtrip",
-                bpp, kind
+                "Filtering {bpp:?} with {kind:?} does not roundtrip",
             );
         };
 

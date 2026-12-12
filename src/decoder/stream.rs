@@ -295,9 +295,9 @@ impl fmt::Display for DecodingError {
     fn fmt(&self, fmt: &mut fmt::Formatter) -> Result<(), fmt::Error> {
         use self::DecodingError::*;
         match self {
-            IoError(err) => write!(fmt, "{}", err),
-            Parameter(desc) => write!(fmt, "{}", &desc),
-            Format(desc) => write!(fmt, "{}", desc),
+            IoError(err) => write!(fmt, "{err}"),
+            Parameter(desc) => write!(fmt, "{desc}"),
+            Format(desc) => write!(fmt, "{desc}"),
             LimitsExceeded => write!(fmt, "limits are exceeded"),
         }
     }
@@ -314,40 +314,34 @@ impl fmt::Display for FormatError {
                 ..
             } => write!(
                 fmt,
-                "CRC error: expected 0x{:x} have 0x{:x} while decoding {:?} chunk.",
-                crc_val, crc_sum, chunk
+                "CRC error: expected 0x{crc_val:x} have 0x{crc_sum:x} while decoding {chunk:?} chunk.",
             ),
             MissingFctl => write!(fmt, "fcTL chunk missing before fdAT chunk."),
             MissingImageData => write!(fmt, "IDAT or fdAT chunk is missing."),
-            ChunkBeforeIhdr { kind } => write!(fmt, "{:?} chunk appeared before IHDR chunk", kind),
-            AfterIdat { kind } => write!(fmt, "Chunk {:?} is invalid after IDAT chunk.", kind),
-            BeforePlte { kind } => write!(fmt, "Chunk {:?} is invalid before PLTE chunk.", kind),
-            AfterPlte { kind } => write!(fmt, "Chunk {:?} is invalid after PLTE chunk.", kind),
+            ChunkBeforeIhdr { kind } => write!(fmt, "{kind:?} chunk appeared before IHDR chunk"),
+            AfterIdat { kind } => write!(fmt, "Chunk {kind:?} is invalid after IDAT chunk."),
+            BeforePlte { kind } => write!(fmt, "Chunk {kind:?} is invalid before PLTE chunk."),
+            AfterPlte { kind } => write!(fmt, "Chunk {kind:?} is invalid after PLTE chunk."),
             OutsidePlteIdat { kind } => write!(
                 fmt,
-                "Chunk {:?} must appear between PLTE and IDAT chunks.",
-                kind
+                "Chunk {kind:?} must appear between PLTE and IDAT chunks.",
             ),
-            DuplicateChunk { kind } => write!(fmt, "Chunk {:?} must appear at most once.", kind),
+            DuplicateChunk { kind } => write!(fmt, "Chunk {kind:?} must appear at most once."),
             ApngOrder { present, expected } => write!(
                 fmt,
-                "Sequence is not in order, expected #{} got #{}.",
-                expected, present,
+                "Sequence is not in order, expected #{expected} got #{present}.",
             ),
             ShortPalette { expected, len } => write!(
                 fmt,
-                "Not enough palette entries, expect {} got {}.",
-                expected, len
+                "Not enough palette entries, expect {expected} got {len}.",
             ),
             InvalidSbitChunkSize {color_type, expected, len} => write!(
                 fmt,
-                "The size of the sBIT chunk should be {} byte(s), but {} byte(s) were provided for the {:?} color type.",
-                expected, len, color_type
+                "The size of the sBIT chunk should be {expected} byte(s), but {len} byte(s) were provided for the {color_type:?} color type.",
             ),
             InvalidSbit {sample_depth, sbit} => write!(
                 fmt,
-                "Invalid sBIT value {}. It must be greater than zero and less than the sample depth {:?}.",
-                sbit, sample_depth
+                "Invalid sBIT value {sbit}. It must be greater than zero and less than the sample depth {sample_depth:?}.",
             ),
             PaletteRequired => write!(fmt, "Missing palette of indexed image."),
             InvalidDimensions => write!(fmt, "Invalid image dimensions"),
@@ -356,24 +350,22 @@ impl fmt::Display for FormatError {
                 bit_depth,
             } => write!(
                 fmt,
-                "Invalid color/depth combination in header: {:?}/{:?}",
-                color_type, bit_depth,
+                "Invalid color/depth combination in header: {color_type:?}/{bit_depth:?}",
             ),
             ColorWithBadTrns(color_type) => write!(
                 fmt,
-                "Transparency chunk found for color type {:?}.",
-                color_type
+                "Transparency chunk found for color type {color_type:?}.",
             ),
-            InvalidBitDepth(nr) => write!(fmt, "Invalid bit depth {}.", nr),
-            InvalidColorType(nr) => write!(fmt, "Invalid color type {}.", nr),
-            InvalidDisposeOp(nr) => write!(fmt, "Invalid dispose op {}.", nr),
-            InvalidBlendOp(nr) => write!(fmt, "Invalid blend op {}.", nr),
-            InvalidUnit(nr) => write!(fmt, "Invalid physical pixel size unit {}.", nr),
-            InvalidOffsetUnit(nr) => write!(fmt, "Invalid image offset unit {}.", nr),
-            InvalidSrgbRenderingIntent(nr) => write!(fmt, "Invalid sRGB rendering intent {}.", nr),
-            UnknownCompressionMethod(nr) => write!(fmt, "Unknown compression method {}.", nr),
-            UnknownFilterMethod(nr) => write!(fmt, "Unknown filter method {}.", nr),
-            UnknownInterlaceMethod(nr) => write!(fmt, "Unknown interlace method {}.", nr),
+            InvalidBitDepth(nr) => write!(fmt, "Invalid bit depth {nr}."),
+            InvalidColorType(nr) => write!(fmt, "Invalid color type {nr}."),
+            InvalidDisposeOp(nr) => write!(fmt, "Invalid dispose op {nr}."),
+            InvalidBlendOp(nr) => write!(fmt, "Invalid blend op {nr}."),
+            InvalidUnit(nr) => write!(fmt, "Invalid physical pixel size unit {nr}."),
+            InvalidOffsetUnit(nr) => write!(fmt, "Invalid image offset unit {nr}."),
+            InvalidSrgbRenderingIntent(nr) => write!(fmt, "Invalid sRGB rendering intent {nr}."),
+            UnknownCompressionMethod(nr) => write!(fmt, "Unknown compression method {nr}."),
+            UnknownFilterMethod(nr) => write!(fmt, "Unknown filter method {nr}."),
+            UnknownInterlaceMethod(nr) => write!(fmt, "Unknown interlace method {nr}."),
             BadSubFrameBounds {} => write!(fmt, "Sub frame is out-of-bounds."),
             InvalidSignature => write!(fmt, "Invalid PNG signature."),
             NoMoreImageData => write!(
@@ -382,7 +374,7 @@ impl fmt::Display for FormatError {
             ),
             CorruptFlateStream { err } => {
                 write!(fmt, "Corrupt deflate stream. ")?;
-                write!(fmt, "{:?}", err)
+                write!(fmt, "{err:?}")
             }
             // TODO: Wrap more info in the enum variant
             BadTextEncoding(tde) => {
@@ -415,13 +407,13 @@ impl fmt::Display for FormatError {
             }
             FdatShorterThanFourBytes => write!(fmt, "fdAT chunk shorter than 4 bytes"),
             UnexpectedRestartOfDataChunkSequence { kind } => {
-                write!(fmt, "Unexpected restart of {:?} chunk sequence", kind)
+                write!(fmt, "Unexpected restart of {kind:?} chunk sequence")
             }
             ChunkLengthWrong { kind } => {
-                write!(fmt, "Chunk length wrong: {:?}", kind)
+                write!(fmt, "Chunk length wrong: {kind:?}")
             }
             UnrecognizedCriticalChunk { type_str } => {
-                write!(fmt, "Unrecognized critical chunk: {:?}", type_str)
+                write!(fmt, "Unrecognized critical chunk: {type_str:?}")
             }
             BadGammaValue => write!(fmt, "Bad gamma value."),
         }
@@ -2915,7 +2907,7 @@ mod tests {
                 Err(DecodingError::IoError(e)) if e.kind() == ErrorKind::UnexpectedEof => {
                     streaming_input.expose_next_byte()
                 }
-                e => panic!("Unexpected error: {:?}", e),
+                e => panic!("Unexpected error: {e:?}"),
             }
         };
         assert_eq!(whole_output_info, streaming_output_info);
@@ -2947,7 +2939,7 @@ mod tests {
                 Err(DecodingError::IoError(e)) if e.kind() == ErrorKind::UnexpectedEof => {
                     streaming_input.expose_next_byte()
                 }
-                e => panic!("Unexpected error: {:?}", e),
+                e => panic!("Unexpected error: {e:?}"),
             }
         }
         assert_eq!(
@@ -2972,7 +2964,7 @@ mod tests {
                 Err(DecodingError::IoError(e)) if e.kind() == ErrorKind::UnexpectedEof => {
                     streaming_input.expose_next_byte()
                 }
-                e => panic!("Unexpected error: {:?}", e),
+                e => panic!("Unexpected error: {e:?}"),
             }
         };
 
@@ -3231,8 +3223,7 @@ mod tests {
             .expect_err("Main test - expecting error");
         assert!(
             matches!(&err, DecodingError::Parameter(_)),
-            "Unexpected kind of error: {:?}",
-            &err,
+            "Unexpected kind of error: {err:?}",
         );
     }
 
@@ -3247,8 +3238,7 @@ mod tests {
             .expect_err("Main test - expecting error");
         assert!(
             matches!(&err, DecodingError::Parameter(_)),
-            "Unexpected kind of error: {:?}",
-            &err,
+            "Unexpected kind of error: {err:?}",
         );
     }
 
@@ -3278,8 +3268,7 @@ mod tests {
             .expect_err("Main test - expecting error");
         assert!(
             matches!(&err, DecodingError::Parameter(_)),
-            "Unexpected kind of error: {:?}",
-            &err,
+            "Unexpected kind of error: {err:?}",
         );
     }
 
@@ -3314,8 +3303,7 @@ mod tests {
             .expect_err("Main test - expecting error");
         assert!(
             matches!(&err, DecodingError::Parameter(_)),
-            "Unexpected kind of error: {:?}",
-            &err,
+            "Unexpected kind of error: {err:?}",
         );
     }
 
@@ -3369,8 +3357,7 @@ mod tests {
             .expect_err("No more frames - expecting error");
         assert!(
             matches!(&err, DecodingError::Parameter(_)),
-            "Unexpected kind of error: {:?}",
-            &err,
+            "Unexpected kind of error: {err:?}",
         );
     }
 
@@ -3406,8 +3393,7 @@ mod tests {
             .expect_err("Main test - expecting error");
         assert!(
             matches!(&err, DecodingError::Parameter(_)),
-            "Unexpected kind of error: {:?}",
-            &err,
+            "Unexpected kind of error: {err:?}",
         );
     }
 
@@ -3443,8 +3429,7 @@ mod tests {
             .expect_err("Main test - expecting error");
         assert!(
             matches!(&err, DecodingError::Parameter(_)),
-            "Unexpected kind of error: {:?}",
-            &err,
+            "Unexpected kind of error: {err:?}",
         );
     }
 

@@ -9,6 +9,13 @@
 
 ### Fixes
 
+* `expand_pass` (exported as `expand_interlaced_row`) now replaces the bits of
+  each pixel it writes at bit depths 1, 2 and 4 instead of OR-ing them into the
+  target byte. `Reader::next_frame` does not zero the caller's buffer, so
+  decoding an interlaced image at those depths into a buffer holding earlier
+  data, such as the buffer reused for the preceding APNG frame, returned the
+  bitwise OR of the two images.
+
 * Reject `Encoder::with_info` calls whose `info.interlaced` is `true` with
   a clear `InterlacedEncodingUnsupported` format error. Previously the IHDR
   was written with `interlace_method = 1` but `write_image_data` wrote

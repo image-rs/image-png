@@ -356,12 +356,18 @@ pub fn expand_pass(
         // Note: for 1, 2, 4 multiple runs through the iteration will access the same byte in `img`
         // so we can not iterate over `&mut u8` values. A better strategy would write multiple bit
         // groups in one go. This would then also not be as bounds-check heavy?
+        //
+        // `img` belongs to the caller and is not guaranteed to be zeroed, so the sub-byte arms
+        // replace the bits of the pixel they write (as `expand_pass_splat` does) rather than
+        // merging them with what was there. Bits of the other pixels in the byte stay untouched.
         1 => {
             const BIT_POS_1: [u8; 8] = [7, 6, 5, 4, 3, 2, 1, 0];
             let bit_indices = expand_adam7_bits(img_row_stride, interlace_info, 1);
             for (pos, px) in bit_indices.zip(subbyte_values(interlaced_row, BIT_POS_1, 0b1)) {
                 let shift = 8 - bits_per_pixel - pos.bit;
-                img[pos.byte] |= px << shift;
+                let into = &mut img[pos.byte];
+                let pre = (*into >> shift) & 0b1;
+                *into ^= (pre ^ px) << shift;
             }
         }
         2 => {
@@ -370,7 +376,9 @@ pub fn expand_pass(
 
             for (pos, px) in bit_indices.zip(subbyte_values(interlaced_row, BIT_POS_2, 0b11)) {
                 let shift = 8 - bits_per_pixel - pos.bit;
-                img[pos.byte] |= px << shift;
+                let into = &mut img[pos.byte];
+                let pre = (*into >> shift) & 0b11;
+                *into ^= (pre ^ px) << shift;
             }
         }
         4 => {
@@ -379,7 +387,9 @@ pub fn expand_pass(
 
             for (pos, px) in bit_indices.zip(subbyte_values(interlaced_row, BIT_POS_4, 0b1111)) {
                 let shift = 8 - bits_per_pixel - pos.bit;
-                img[pos.byte] |= px << shift;
+                let into = &mut img[pos.byte];
+                let pre = (*into >> shift) & 0b1111;
+                *into ^= (pre ^ px) << shift;
             }
         }
         // While caught by the below loop, we special case this for codegen. The effects are
@@ -1327,6 +1337,30 @@ mod tests {
             ],
             img
         );
+    }
+
+    // `Reader::next_frame` hands `expand_pass` a caller-owned buffer that it does not zero, so
+    // every pixel of the frame must be written and not merged with the previous contents.
+    #[test]
+    fn test_expand_pass_subbyte_replaces_stale_bits() {
+        const WIDTH: u32 = 8;
+        const HEIGHT: u32 = 8;
+
+        for bits_pp in [1u8, 2, 4] {
+            let rowbytes = (WIDTH * u32::from(bits_pp)).div_ceil(8) as usize;
+            let len = rowbytes * HEIGHT as usize;
+            let mut img = vec![0xffu8; len];
+
+            // The seven passes together cover every pixel of an 8x8 frame exactly once, so an
+            // all-zero image has to come out as all-zero bytes.
+            for adam7_info in Adam7Iterator::new(WIDTH, HEIGHT) {
+                let bits = adam7_info.samples * u32::from(bits_pp);
+                let row = vec![0u8; bits.div_ceil(8) as usize];
+                expand_pass(&mut img, rowbytes, &row, &adam7_info, bits_pp);
+            }
+
+            assert_eq!(img, vec![0x00u8; len], "bits_pp={bits_pp}");
+        }
     }
 
     // We use 4bpp as representative for bit-fiddling passes bpp 1, 2, 4. The choice was made

@@ -614,9 +614,9 @@ pub fn sample_pass(
         _ => {
             let bytes_pp = usize::from(bits_per_pixel / 8);
             let cst = interlace_info.pass_constants();
-            let offset = line * img_row_stride + usize::from(cst.x_offset);
+            let offset = line * img_row_stride + usize::from(cst.x_offset) * bytes_pp;
 
-            let samples = img[offset * bytes_pp..].chunks(usize::from(cst.x_sampling) * bytes_pp);
+            let samples = img[offset..].chunks(usize::from(cst.x_sampling) * bytes_pp);
 
             for (target, sample) in interlaced_row[..sampled_len]
                 .chunks_exact_mut(bytes_pp)

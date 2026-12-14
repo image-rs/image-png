@@ -807,8 +807,26 @@ impl<W: Write> Writer<W> {
     #[allow(non_upper_case_globals)]
     const MAX_fdAT_CHUNK_LEN: u32 = (u32::MAX >> 1) - 4;
 
-    /// Writes the next image data.
+    /// Writes the next image from tightly packed rows.
+    ///
+    /// Use [`Self::write_image_data_with_stride`] when there is padding between rows.
     pub fn write_image_data(&mut self, data: &[u8]) -> Result<()> {
+        self.write_image_data_impl(data, None)
+    }
+
+    /// Writes an image or animation frame whose rows start `stride` bytes apart.
+    ///
+    /// The slice starts at the first pixel of the frame. For sub-byte samples
+    /// the left edge of the source rectangle must be on a byte boundary.
+    /// The stride must be at least the number of bytes occupied by one frame
+    /// row. It describes the source buffer independently of the frame position
+    /// on the animation canvas. The final row needs no trailing padding, and
+    /// bytes after that row are ignored.
+    pub fn write_image_data_with_stride(&mut self, data: &[u8], stride: usize) -> Result<()> {
+        self.write_image_data_impl(data, Some(stride))
+    }
+
+    fn write_image_data_impl(&mut self, data: &[u8], row_stride: Option<usize>) -> Result<()> {
         if self.info.color_type == ColorType::Indexed && !self.info.has_palette {
             return Err(EncodingError::Format(FormatErrorKind::NoPalette.into()));
         }
@@ -825,9 +843,28 @@ impl<W: Write> Writer<W> {
             height = self.info.height;
         }
 
+        if width == 0 {
+            return Err(EncodingError::Format(FormatErrorKind::ZeroWidth.into()));
+        }
+        if height == 0 {
+            return Err(EncodingError::Format(FormatErrorKind::ZeroHeight.into()));
+        }
         let in_len = self.info.raw_row_length_from_width(width) - 1;
-        let data_size = in_len * height as usize;
-        if data_size != data.len() {
+        let stride = row_stride.unwrap_or(in_len);
+        if stride < in_len {
+            return Err(EncodingError::Parameter(
+                ParameterErrorKind::RowStride {
+                    minimum: in_len,
+                    actual: stride,
+                }
+                .into(),
+            ));
+        }
+        let data_size = stride
+            .checked_mul((height - 1) as usize)
+            .and_then(|offset| offset.checked_add(in_len))
+            .ok_or(EncodingError::LimitsExceeded)?;
+        if data.len() < data_size || (row_stride.is_none() && data.len() != data_size) {
             return Err(EncodingError::Parameter(
                 ParameterErrorKind::ImageBufferSize {
                     expected: data_size,
@@ -837,7 +874,8 @@ impl<W: Write> Writer<W> {
             ));
         }
 
-        let zlib_encoded = self.zlib_encode_image_data(data, (width, height))?;
+        let zlib_encoded =
+            self.zlib_encode_image_data(&data[..data_size], (width, height), stride)?;
 
         match self.info.frame_control {
             None => {
@@ -868,11 +906,17 @@ impl<W: Write> Writer<W> {
         Ok(())
     }
 
-    fn zlib_encode_image_data(&self, data: &[u8], (width, height): (u32, u32)) -> Result<Vec<u8>> {
+    fn zlib_encode_image_data(
+        &self,
+        data: &[u8],
+        (width, height): (u32, u32),
+        stride: usize,
+    ) -> Result<Vec<u8>> {
         #[derive(Clone)]
         enum LineCursor<'lt> {
             All {
-                lines: core::slice::ChunksExact<'lt, u8>,
+                lines: core::slice::Chunks<'lt, u8>,
+                row_bytes: usize,
                 prev: &'lt [u8],
             },
             Interlaced {
@@ -888,8 +932,12 @@ impl<W: Write> Writer<W> {
         impl LineCursor<'_> {
             fn next_pass_and_line(&mut self) -> Option<(u8, &'_ [u8], &'_ [u8])> {
                 match self {
-                    LineCursor::All { lines, prev } => {
-                        let line = lines.next()?;
+                    LineCursor::All {
+                        lines,
+                        row_bytes,
+                        prev,
+                    } => {
+                        let line = &lines.next()?[..*row_bytes];
                         let prev = core::mem::replace(prev, line);
                         Some((0, line, prev))
                     }
@@ -936,16 +984,16 @@ impl<W: Write> Writer<W> {
         let mut interlaced_lines = if self.options.interlace {
             LineCursor::Interlaced {
                 data,
-                data_pitch: in_len,
+                data_pitch: stride,
                 adam7: Adam7Iterator::new(width, height),
                 buffer: vec![],
                 prev: vec![],
                 bpp: self.info.color_type.bits_per_pixel(self.info.bit_depth) as u8,
             }
         } else {
-            let lines = data.chunks_exact(in_len);
             LineCursor::All {
-                lines,
+                lines: data.chunks(stride),
+                row_bytes: in_len,
                 prev: zeroed_prev.as_slice(),
             }
         };
@@ -982,7 +1030,7 @@ impl<W: Write> Writer<W> {
                 }
 
                 let compressed = compressor.finish()?.into_inner();
-                let lines = data.len().checked_div(in_len).unwrap_or(0);
+                let lines = height as usize;
 
                 if compressed.len()
                     > fdeflate::StoredOnlyCompressor::<()>::compressed_size((in_len + 1) * lines)
@@ -2200,6 +2248,124 @@ mod tests {
                 );
 
                 assert_eq!(redecoded, decoded_pixels, "{bit_depth}/{compress:?}");
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn interlaced_packed_rgb_roundtrip() -> Result<()> {
+        let pixels: Vec<u8> = (1..=18).collect();
+        let mut encoded = Vec::new();
+        let mut encoder = Encoder::new(&mut encoded, 2, 3);
+        encoder.set_color(ColorType::Rgb);
+        encoder.set_interlaced(true);
+        encoder.set_deflate_compression(DeflateCompression::NoCompression);
+        let mut writer = encoder.write_header()?;
+        writer.write_image_data(&pixels)?;
+        writer.finish()?;
+
+        let mut reader = Decoder::new(Cursor::new(encoded)).read_info().unwrap();
+        let mut decoded = vec![0; reader.output_buffer_size().unwrap()];
+        let frame = reader.next_frame(&mut decoded).unwrap();
+        assert_eq!((frame.width, frame.height, frame.line_size), (2, 3, 6));
+        assert_eq!(decoded, pixels);
+        Ok(())
+    }
+
+    #[test]
+    fn strided_rgb_roundtrip() -> Result<()> {
+        let source = [
+            1, 2, 3, 4, 5, 6, 255, 255, 7, 8, 9, 10, 11, 12, 255, 255, 13, 14, 15, 16, 17, 18,
+        ];
+        let expected: Vec<u8> = (1..=18).collect();
+        for interlaced in [false, true] {
+            for compression in [
+                DeflateCompression::NoCompression,
+                DeflateCompression::FdeflateUltraFast,
+                DeflateCompression::Level(4),
+            ] {
+                let mut encoded = Vec::new();
+                let mut encoder = Encoder::new(&mut encoded, 2, 3);
+                encoder.set_color(ColorType::Rgb);
+                encoder.set_interlaced(interlaced);
+                encoder.set_deflate_compression(compression);
+                let mut writer = encoder.write_header()?;
+                assert!(writer.write_image_data(&source).is_err());
+                assert!(writer.write_image_data_with_stride(&source, 5).is_err());
+                assert!(writer
+                    .write_image_data_with_stride(&source[..21], 8)
+                    .is_err());
+                writer.write_image_data_with_stride(&source, 8)?;
+                writer.finish()?;
+
+                let mut reader = Decoder::new(Cursor::new(encoded)).read_info().unwrap();
+                let mut decoded = vec![0; reader.output_buffer_size().unwrap()];
+                reader.next_frame(&mut decoded).unwrap();
+                assert_eq!(decoded, expected);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn strided_packed_subframe() -> Result<()> {
+        let source = [
+            0xff, 0xb2, 0xf3, 0x11, // 101100101
+            0xff, 0x49, 0x7e, 0x22, // 010010010
+            0xff, 0xe4, 0x9c, 0x33, // 111001001
+            0xff, 0x1b, 0x57, 0x44, // 000110110
+            0xff, 0x8d, 0xfa, 0x55, // 100011011
+            0xff, 0x66, 0x66, 0xff, // outside the crop
+        ];
+        let view = &source[1..];
+        let stride = 4;
+        let expected_rows = [
+            [0xb2, 0x80],
+            [0x49, 0x00],
+            [0xe4, 0x80],
+            [0x1b, 0x00],
+            [0x8d, 0x80],
+        ];
+
+        for interlaced in [false, true] {
+            let encode = |view: &[u8]| -> Result<Vec<u8>> {
+                let mut encoded = Vec::new();
+                let mut encoder = Encoder::new(&mut encoded, 24, 6);
+                encoder.set_color(ColorType::Grayscale);
+                encoder.set_depth(BitDepth::One);
+                encoder.set_interlaced(interlaced);
+                encoder.set_deflate_compression(DeflateCompression::NoCompression);
+                encoder.set_animated(2, 0)?;
+                let mut writer = encoder.write_header()?;
+                writer.write_image_data(&[0xff; 18])?;
+                writer.set_frame_dimension(9, 5)?;
+                writer.set_frame_position(3, 1)?;
+                writer.write_image_data_with_stride(view, stride)?;
+                writer.finish()?;
+                Ok(encoded)
+            };
+
+            let encoded = encode(view)?;
+            let final_row_end = (expected_rows.len() - 1) * stride + 2;
+            assert_eq!(encoded, encode(&view[..final_row_end])?);
+
+            let mut reader = Decoder::new(Cursor::new(encoded)).read_info().unwrap();
+            let size = reader.output_buffer_size().unwrap();
+            let mut canvas = vec![0; size];
+            let first = reader.next_frame(&mut canvas).unwrap();
+            assert_eq!((first.width, first.height, first.line_size), (24, 6, 3));
+            assert_eq!(canvas, [0xff; 18]);
+
+            let mut pixels = vec![0; size];
+            let frame = reader.next_frame(&mut pixels).unwrap();
+            let control = reader.info().frame_control.unwrap();
+            assert_eq!((control.x_offset, control.y_offset), (3, 1));
+            assert_eq!((frame.width, frame.height, frame.line_size), (9, 5, 2));
+            let rows = pixels[..frame.buffer_size()].chunks_exact(frame.line_size);
+            for (row, expected) in rows.zip(expected_rows) {
+                // Only the top bit of the second byte belongs to the frame.
+                assert_eq!([row[0], row[1] & 0x80], expected);
             }
         }
         Ok(())

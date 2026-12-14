@@ -981,7 +981,14 @@ pub(crate) enum ParameterErrorKind {
     /// Even though the size is calculated from image data, this does counts as a parameter error
     /// because they must react to a value produced by this library, which can have been subjected
     /// to limits.
-    ImageBufferSize { expected: usize, actual: usize },
+    ImageBufferSize {
+        expected: usize,
+        actual: usize,
+    },
+    RowStride {
+        minimum: usize,
+        actual: usize,
+    },
     /// A bit like return `None` from an iterator.
     /// We use it to differentiate between failing to seek to the next image in a sequence and the
     /// absence of a next image. This is an error of the caller because they should have checked
@@ -1009,6 +1016,12 @@ impl fmt::Display for ParameterError {
         match self.inner {
             ImageBufferSize { expected, actual } => {
                 write!(fmt, "wrong data size, expected {} got {}", expected, actual)
+            }
+            RowStride { minimum, actual } => {
+                write!(
+                    fmt,
+                    "row stride {actual} is shorter than a {minimum}-byte row"
+                )
             }
             PolledAfterEndOfImage => write!(fmt, "End of image has been reached"),
             PolledAfterFatalError => {

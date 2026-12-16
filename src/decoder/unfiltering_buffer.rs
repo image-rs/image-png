@@ -183,15 +183,15 @@ impl UnfilteringBuffer {
             self.shift_buffer_left(discard_size);
         }
 
-        if self.filled + Self::GROWTH_BYTES > self.data_stream.len() {
-            self.data_stream.resize(self.filled + Self::GROWTH_BYTES, 0);
-        }
-
-        if self.remaining_bytes < usize::MAX as u64
-            && self.filled.saturating_add(self.remaining_bytes as usize) < self.data_stream.len()
-        {
-            self.data_stream
-                .resize(self.filled + self.remaining_bytes as usize, 0);
+        // Cap growth before resizing so we don't initialize bytes only to truncate them.
+        let remaining = usize::try_from(self.remaining_bytes).unwrap_or(usize::MAX);
+        let desired = self
+            .data_stream
+            .len()
+            .max(self.filled.saturating_add(Self::GROWTH_BYTES));
+        let target = desired.min(self.filled.saturating_add(remaining));
+        if target != self.data_stream.len() {
+            self.data_stream.resize(target, 0);
         }
 
         let old_filled = self.filled;
@@ -384,4 +384,14 @@ fn next_multiple_of_backport_testsuite() {
     assert_eq!(checked_next_multiple_of(2, 5), Some(5));
     assert_eq!(checked_next_multiple_of(1, usize::MAX), Some(usize::MAX));
     assert_eq!(checked_next_multiple_of(usize::MAX, 2), None);
+}
+
+#[test]
+fn small_frame_reuses_existing_capacity() {
+    let mut buffer = UnfilteringBuffer::new(&Info::with_size(1, 1));
+    let capacity = buffer.data_stream.capacity();
+    buffer.start_frame(2); // One filter byte and one grayscale pixel.
+    buffer.with_unfilled_buffer(|_| {});
+    assert_eq!(buffer.data_stream.len(), 2);
+    assert_eq!(buffer.data_stream.capacity(), capacity);
 }

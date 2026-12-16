@@ -2205,6 +2205,60 @@ mod tests {
         Ok(())
     }
 
+    /// Regression test for interlaced encoding of images with more than one byte per pixel.
+    /// `image_interlacing` above only covers `Indexed`, whose pixels are at most one byte, so
+    /// neither the sampling offset nor the previous-row length was exercised for wider pixels.
+    #[test]
+    fn image_interlacing_multibyte_pixels() -> Result<()> {
+        use DeflateCompression::*;
+        for (color_type, bit_depth) in [
+            (ColorType::Grayscale, BitDepth::Sixteen),
+            (ColorType::GrayscaleAlpha, BitDepth::Eight),
+            (ColorType::GrayscaleAlpha, BitDepth::Sixteen),
+            (ColorType::Rgb, BitDepth::Eight),
+            (ColorType::Rgb, BitDepth::Sixteen),
+            (ColorType::Rgba, BitDepth::Eight),
+            (ColorType::Rgba, BitDepth::Sixteen),
+        ] {
+            // Widths 7 and 15 are odd, so pass 6 samples fewer pixels than pass 5 and the
+            // sampling buffer has to shrink between the two.
+            for (width, height) in [(7u32, 4u32), (15, 9), (16, 3)] {
+                for compress in [NoCompression, FdeflateUltraFast, Level(4)] {
+                    for filter in [Filter::NoFilter, Filter::Up, Filter::Adaptive] {
+                        let bytes_per_row =
+                            color_type.raw_row_length_from_width(bit_depth, width) - 1;
+                        let pixels: Vec<u8> = (0..bytes_per_row * height as usize)
+                            .map(|i| (i * 37 + 11) as u8)
+                            .collect();
+
+                        let mut cursor = Cursor::new(Vec::new());
+                        let mut encoder = Encoder::new(&mut cursor, width, height);
+                        encoder.set_color(color_type);
+                        encoder.set_depth(bit_depth);
+                        encoder.set_deflate_compression(compress);
+                        encoder.set_filter(filter);
+                        encoder.set_interlaced(true);
+                        let mut writer = encoder.write_header()?;
+                        writer.write_image_data(&pixels)?;
+                        writer.finish()?;
+
+                        cursor.set_position(0);
+                        let decoder = Decoder::new(&mut cursor);
+                        let mut reader = decoder.read_info().unwrap();
+                        let mut redecoded = vec![0; reader.output_buffer_size().unwrap()];
+                        reader.next_frame(&mut redecoded).unwrap();
+
+                        assert_eq!(
+                            redecoded, pixels,
+                            "{color_type:?}/{bit_depth:?} {width}x{height} {compress:?}/{filter:?}"
+                        );
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn expect_error_on_wrong_image_len() -> Result<()> {
         let width = 10;

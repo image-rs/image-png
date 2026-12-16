@@ -9,6 +9,14 @@
 
 ### Fixes
 
+* Fixed interlaced encoding of images with more than one byte per pixel.
+  `adam7::sample_pass` multiplied the whole row offset by the pixel size
+  rather than only the pass's horizontal offset, so `write_image_data` after
+  `Encoder::set_interlaced(true)` either panicked or sampled the wrong row for
+  every `Grayscale` 16-bit, `GrayscaleAlpha`, `Rgb` and `Rgba` image taller
+  than a single row. The sampling buffer also kept the length of an earlier,
+  wider pass, which left the tail of a row holding the previous row's filtered
+  bytes once a later pass sampled fewer of them.
 * Reject `Encoder::with_info` calls whose `info.interlaced` is `true` with
   a clear `InterlacedEncodingUnsupported` format error. Previously the IHDR
   was written with `interlace_method = 1` but `write_image_data` wrote

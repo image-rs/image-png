@@ -9,6 +9,10 @@
 
 ### Fixes
 
+* Write the `tRNS` chunk with two-byte samples for `Grayscale` and `Rgb`.
+  `Info::trns` of a decoded image holds one byte per sample below bit depth 16,
+  so re-encoding it emitted a one or three byte chunk that decoders discard as
+  malformed, silently dropping the image's transparency.
 * Reject `Encoder::with_info` calls whose `info.interlaced` is `true` with
   a clear `InterlacedEncodingUnsupported` format error. Previously the IHDR
   was written with `interlace_method = 1` but `write_image_data` wrote

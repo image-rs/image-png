@@ -703,7 +703,7 @@ impl<W: Write> Writer<W> {
         };
 
         if let Some(t) = &info.trns {
-            self.write_chunk(chunk::tRNS, t)?;
+            self.write_trns_chunk(info, t)?;
         }
 
         for text_chunk in &info.uncompressed_latin1_text {
@@ -719,6 +719,31 @@ impl<W: Write> Writer<W> {
         }
 
         Ok(())
+    }
+
+    /// Encode the tRNS chunk.
+    ///
+    /// For `Grayscale` and `Rgb` the chunk stores every sample as two bytes, but
+    /// `StreamingDecoder::parse_trns` keeps only the low byte of each sample when the bit depth
+    /// is below 16, so `Info::trns` of a decoded image holds one byte per sample. Widen that form
+    /// back here: a one or three byte chunk is not a valid `tRNS` for those colour types, and
+    /// decoders drop it as a malformed ancillary chunk, so the transparency would be lost.
+    fn write_trns_chunk(&mut self, info: &Info<'_>, trns: &[u8]) -> Result<()> {
+        let samples = match info.color_type {
+            ColorType::Grayscale | ColorType::Rgb => info.color_type.samples(),
+            // `Indexed` stores one byte per palette entry, so it is already in wire format.
+            _ => return self.write_chunk(chunk::tRNS, trns),
+        };
+
+        if trns.len() != samples {
+            return self.write_chunk(chunk::tRNS, trns);
+        }
+
+        let mut data = [0; 6];
+        for (bytes, &sample) in data.chunks_exact_mut(2).zip(trns) {
+            bytes[1] = sample;
+        }
+        self.write_chunk(chunk::tRNS, &data[..2 * samples])
     }
 
     /// Write a raw chunk of PNG data.
@@ -2053,6 +2078,38 @@ mod tests {
         let decoder = Decoder::new(Cursor::new(&*out));
         let reader = decoder.read_info().unwrap();
         assert_eq!(reader.info().image_offset, Some(offset));
+    }
+
+    /// `Info::trns` holds one byte per sample for `Grayscale` and `Rgb` below bit depth 16, so
+    /// re-encoding a decoded `Info` has to widen it back to the chunk's two-byte samples.
+    #[test]
+    fn trns_chunk_roundtrip() {
+        for path in [
+            "tests/pngsuite/tbbn0g04.png", // Grayscale, bit depth 4
+            "tests/pngsuite/tbwn0g16.png", // Grayscale, bit depth 16
+            "tests/pngsuite/tbrn2c08.png", // Rgb, bit depth 8
+            "tests/pngsuite/tbbn2c16.png", // Rgb, bit depth 16
+            "tests/pngsuite/tbbn3p08.png", // Indexed, bit depth 8
+        ] {
+            let decoder = Decoder::new(BufReader::new(File::open(path).unwrap()));
+            let mut reader = decoder.read_info().unwrap();
+            let info = reader.info().clone();
+            assert!(info.trns.is_some(), "{path} has no tRNS chunk");
+            let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+            let frame = reader.next_frame(&mut buf).unwrap();
+            buf.truncate(frame.buffer_size());
+
+            let mut out = Vec::new();
+            {
+                let encoder = Encoder::with_info(&mut out, info.clone()).unwrap();
+                let mut writer = encoder.write_header().unwrap();
+                writer.write_image_data(&buf).unwrap();
+            }
+
+            let decoder = Decoder::new(Cursor::new(&*out));
+            let reader = decoder.read_info().unwrap();
+            assert_eq!(reader.info().trns, info.trns, "{path}");
+        }
     }
 
     #[test]

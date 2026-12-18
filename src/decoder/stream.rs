@@ -1845,9 +1845,9 @@ impl StreamingDecoder {
             ));
         }
         let mut buf = &self.current_chunk.raw_bytes[..];
-        let width = buf.read_be()?;
-        let height = buf.read_be()?;
-        if width == 0 || height == 0 {
+        let width: u32 = buf.read_be()?;
+        let height: u32 = buf.read_be()?;
+        if width == 0 || height == 0 || width > i32::MAX as u32 || height > i32::MAX as u32 {
             return Err(DecodingError::Format(
                 FormatErrorInner::InvalidDimensions.into(),
             ));
@@ -3837,6 +3837,36 @@ mod tests {
                     }) if kind == ChunkType(chunk_type)
                 ),
                 "unexpected error for {chunk_type:?}: {err:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_rejects_dimensions_exceeding_u31() {
+        for (width, height) in [(0x8000_0000, 1), (1, 0x8000_0000)] {
+            let mut png = Vec::new();
+            write_png_sig(&mut png);
+            write_ihdr(
+                &mut png,
+                width,
+                height,
+                8,
+                crate::ColorType::Grayscale as u8,
+                0,
+            );
+
+            let err = Decoder::new(Cursor::new(png))
+                .read_info()
+                .err()
+                .expect("expected format error for >2^31-1 dimension");
+            assert!(
+                matches!(
+                    err,
+                    DecodingError::Format(super::FormatError {
+                        inner: super::FormatErrorInner::InvalidDimensions
+                    })
+                ),
+                "unexpected error for ({width}, {height}): {err:?}"
             );
         }
     }

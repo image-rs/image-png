@@ -3846,7 +3846,14 @@ mod tests {
         for (width, height) in [(0x8000_0000, 1), (1, 0x8000_0000)] {
             let mut png = Vec::new();
             write_png_sig(&mut png);
-            write_ihdr(&mut png, width, height, 8, crate::ColorType::Grayscale as u8, 0);
+            write_ihdr(
+                &mut png,
+                width,
+                height,
+                8,
+                crate::ColorType::Grayscale as u8,
+                0,
+            );
 
             let err = Decoder::new(Cursor::new(png))
                 .read_info()

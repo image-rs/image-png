@@ -38,6 +38,12 @@ pub fn create_expansion_into_rgba8(info: &Info) -> TransformFn {
 
 fn create_rgba_palette(info: &Info) -> [[u8; 4]; 256] {
     let palette = info.palette.as_deref().expect("Caller should verify");
+    // `rgba_palette` below has room for 256 entries. A longer `PLTE` chunk is
+    // rejected by the decoder (see `StreamingDecoder::start_chunk`).
+    assert!(
+        palette.len() <= 256 * 3,
+        "PLTE has more than 256 entries, chunk length is checked in start_chunk"
+    );
     let trns = info.trns.as_deref().unwrap_or(&[]);
 
     // > The tRNS chunk shall not contain more alpha values than there are palette
@@ -358,5 +364,21 @@ mod test {
                 assert_eq!(actual, expected);
             }
         }
+    }
+
+    #[test]
+    fn test_create_rgba_palette_with_256_entries() {
+        let plte: Vec<u8> = (0..256 * 3).map(|i| i as u8).collect();
+        let info = create_info(8, &plte, None);
+        let actual = super::create_rgba_palette(&info);
+        assert_eq!(actual[255], [253, 254, 255, 0xFF]);
+    }
+
+    #[test]
+    #[should_panic(expected = "PLTE has more than 256 entries")]
+    fn test_create_rgba_palette_with_257_entries() {
+        let plte = vec![0; 257 * 3];
+        let info = create_info(8, &plte, None);
+        super::create_rgba_palette(&info);
     }
 }

@@ -3840,4 +3840,47 @@ mod tests {
             );
         }
     }
+
+    /// Regression test for <https://github.com/image-rs/image-png/issues/671>: a `PLTE` chunk
+    /// with more than 256 entries has to be rejected before it can reach `create_rgba_palette`.
+    #[test]
+    fn test_plte_with_more_than_256_entries() {
+        for (entries, expect_ok) in [(256, true), (257, false)] {
+            let mut png = Vec::new();
+            write_png_sig(&mut png);
+            write_ihdr(&mut png, 1, 1, 8, crate::ColorType::Indexed as u8, 0);
+            write_chunk(&mut png, b"PLTE", &vec![0; entries * 3]);
+            // One row: filter type 0 (`None`) followed by palette index 0.
+            write_chunk(&mut png, b"IDAT", &store_only_zlib(&[0, 0]));
+            write_iend(&mut png);
+
+            let mut decoder = Decoder::new(Cursor::new(png));
+            decoder.set_transformations(crate::Transformations::EXPAND);
+            match decoder.read_info() {
+                Ok(mut reader) => {
+                    assert!(expect_ok, "PLTE with {entries} entries was accepted");
+                    let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+                    reader.next_frame(&mut buf).unwrap();
+                    assert_eq!(buf, [0, 0, 0]);
+                }
+                Err(err) => {
+                    assert!(
+                        !expect_ok,
+                        "unexpected error for {entries} entries: {err:?}"
+                    );
+                    assert!(
+                        matches!(
+                            err,
+                            DecodingError::Format(super::FormatError {
+                                inner: super::FormatErrorInner::ChunkLengthWrong {
+                                    kind: crate::chunk::PLTE
+                                }
+                            })
+                        ),
+                        "unexpected error for {entries} entries: {err:?}"
+                    );
+                }
+            }
+        }
+    }
 }

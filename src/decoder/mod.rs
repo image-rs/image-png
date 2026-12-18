@@ -111,6 +111,23 @@ impl<'data> InterlacedRow<'data> {
 }
 
 /// A row of data without interlace information.
+///
+/// Returned by [`Reader::next_row`].
+///
+/// ```
+/// use std::fs::File;
+/// use std::io::BufReader;
+///
+/// fn first_byte(row: png::Row<'_>) -> Option<u8> {
+///     row.data().first().copied()
+/// }
+///
+/// let file = BufReader::new(File::open("tests/pngsuite/basn0g08.png").unwrap());
+/// let mut reader = png::Decoder::new(file).read_info().unwrap();
+/// let row = reader.next_row().unwrap().unwrap();
+/// assert_eq!(row.data().len(), 32);
+/// assert!(first_byte(row).is_some());
+/// ```
 #[derive(Clone, Copy, Debug)]
 pub struct Row<'data> {
     data: &'data [u8],

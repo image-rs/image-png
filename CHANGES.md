@@ -15,6 +15,8 @@
   non-interlaced IDAT bytes, producing a PNG that every decoder (including
   this crate's own) rejected with `UnknownFilterMethod(n)`. Interlaced
   (Adam7) encoding is a distinct feature that is not yet implemented.
+* Re-export `Row`, the type returned by `Reader::next_row`, from the crate
+  root so that it can be named and appears in the documentation. ([#379])
 
 ## 0.18.1
 
@@ -46,6 +48,7 @@
 * Fixed and improved intra-doc links in documentation comments. ([#665])
 * Fixed nightly `portable_simd` build. ([#675])
 
+[#379]: https://github.com/image-rs/image-png/issues/379
 [#630]: https://github.com/image-rs/image-png/pull/630
 [#632]: https://github.com/image-rs/image-png/pull/632
 [#633]: https://github.com/image-rs/image-png/pull/633

@@ -1,5 +1,10 @@
 ## Unreleased
 
+### Changes
+
+* Speed up Paeth decoding for repeated 8-bit RGB pixels on the scalar
+  path used by ARM processors.
+
 ### Additions
 
 * Added support for reading and writing the `oFFs` chunk, which records the

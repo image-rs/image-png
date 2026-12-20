@@ -119,23 +119,28 @@ pub(super) fn unfilter(tbpp: BytesPerPixel, previous: &[u8], current: &mut [u8])
                 super::simd::paeth_unfilter_3bpp(current, previous);
                 return;
             }
-            let mut a_bpp = [0; 3];
-            let mut c_bpp = [0; 3];
-
-            let mut previous = &previous[..previous.len() / 3 * 3];
-            let current_len = current.len();
-            let mut current = &mut current[..current_len / 3 * 3];
-
-            while let ([c0, c1, c2, c_rest @ ..], [p0, p1, p2, p_rest @ ..]) = (current, previous) {
-                current = c_rest;
-                previous = p_rest;
-
-                *c0 = c0.wrapping_add(filter_paeth(a_bpp[0], *p0, c_bpp[0]));
-                *c1 = c1.wrapping_add(filter_paeth(a_bpp[1], *p1, c_bpp[1]));
-                *c2 = c2.wrapping_add(filter_paeth(a_bpp[2], *p2, c_bpp[2]));
-
-                a_bpp = [*c0, *c1, *c2];
-                c_bpp = [*p0, *p1, *p2];
+            const BLOCK: usize = 16 * 3;
+            let mut left = [0; 3];
+            let mut upper_left = [0; 3];
+            // Process 16 RGB pixels at a time. A short final block uses the
+            // ordinary predictor, including for rows shorter than 16 pixels.
+            for (row, above) in current.chunks_mut(BLOCK).zip(previous.chunks(BLOCK)) {
+                // If left == upper_left, Paeth predicts above. Zero residuals
+                // reproduce above and preserve that equality at every pixel.
+                if row == [0; BLOCK] && left == upper_left && above.len() == BLOCK {
+                    row.copy_from_slice(above);
+                    upper_left.copy_from_slice(&above[BLOCK - 3..]);
+                    left = upper_left;
+                    continue;
+                }
+                for (pixel, up) in row.chunks_exact_mut(3).zip(above.chunks_exact(3)) {
+                    for i in 0..3 {
+                        pixel[i] =
+                            pixel[i].wrapping_add(filter_paeth(left[i], up[i], upper_left[i]));
+                    }
+                    left.copy_from_slice(pixel);
+                    upper_left.copy_from_slice(up);
+                }
             }
         }
         BytesPerPixel::Four => {
@@ -356,6 +361,43 @@ pub(super) fn unfilter(tbpp: BytesPerPixel, previous: &[u8], current: &mut [u8])
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rgb_zero_runs_match_scalar_prediction() {
+        // Move a nonzero residual across block boundaries and the final short block.
+        for width in [1, 15, 16, 17, 32, 33, 49, 65] {
+            let len = width * 3;
+            let above: Vec<_> = (0..len).map(|i| (i * 37 + 91) as u8).collect();
+            for change in 0..=len {
+                let mut row = vec![0u8; len];
+                if change < len {
+                    row[change] = 251;
+                }
+                let mut expected = row.clone();
+                for i in 0..len {
+                    let (left, corner) = if i < 3 {
+                        (0, 0)
+                    } else {
+                        (expected[i - 3], above[i - 3])
+                    };
+                    expected[i] = expected[i].wrapping_add(filter_paeth(left, above[i], corner));
+                }
+                unfilter(BytesPerPixel::Three, &above, &mut row);
+                assert_eq!(row, expected, "width {width}, change {change}");
+            }
+        }
+    }
+
+    #[test]
+    fn zero_residuals_can_propagate_a_different_left_pixel() {
+        let mut row = [0; 144];
+        row[47] = 1;
+        unfilter(BytesPerPixel::Three, &[0; 144], &mut row);
+        assert_eq!(&row[..45], &[0; 45]);
+        for pixel in row[45..].chunks_exact(3) {
+            assert_eq!(pixel, [0, 0, 1]);
+        }
+    }
 
     #[test]
     #[ignore] // takes ~20s without optimizations

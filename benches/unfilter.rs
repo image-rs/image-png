@@ -7,7 +7,7 @@
 //! $ bench --bench=unfilter --features=benchmarks -- filter=Sub --baseline my_baseline
 //! ```
 
-use criterion::{criterion_group, criterion_main, Criterion, Throughput};
+use criterion::{criterion_group, criterion_main, BatchSize, Criterion, Throughput};
 use png::benchable_apis::unfilter;
 use png::Filter;
 use rand::Rng;
@@ -22,16 +22,15 @@ fn unfilter_all(c: &mut Criterion) {
     }
 }
 
-criterion_group!(benches, unfilter_all);
+criterion_group!(benches, unfilter_all, paeth_runs);
 criterion_main!(benches);
 
 fn bench_unfilter(c: &mut Criterion, filter: Filter, bpp: u8) {
     let mut group = c.benchmark_group("unfilter");
 
     fn get_random_bytes<R: Rng>(rng: &mut R, n: usize) -> Vec<u8> {
-        use rand::TryRngCore;
         let mut result = vec![0u8; n];
-        rng.try_fill_bytes(result.as_mut_slice()).unwrap();
+        rng.fill_bytes(result.as_mut_slice());
         result
     }
     let mut rng = rand::rng();
@@ -48,4 +47,26 @@ fn bench_unfilter(c: &mut Criterion, filter: Filter, bpp: u8) {
             b.iter(|| unfilter(filter, bpp, prev_row, curr_row.as_mut_slice()));
         },
     );
+}
+
+fn paeth_runs(c: &mut Criterion) {
+    let mut group = c.benchmark_group("paeth_runs");
+    let len = 4096 * 3;
+    let previous: Vec<_> = (0..len).map(|i| (i / (128 * 3)) as u8).collect();
+    let mut sparse = vec![0; len];
+    // Change one channel and restore it on the next pixel in each flat region.
+    for block in sparse.chunks_exact_mut(128 * 3) {
+        block[0] = 1;
+        block[3] = 255;
+    }
+    group.throughput(Throughput::Bytes(len as u64));
+    for (name, row) in [("unchanged/bpp=3", vec![0; len]), ("sparse/bpp=3", sparse)] {
+        group.bench_function(name, |b| {
+            b.iter_batched_ref(
+                || row.clone(),
+                |residuals| unfilter(Filter::Paeth, 3, &previous, residuals),
+                BatchSize::SmallInput,
+            );
+        });
+    }
 }

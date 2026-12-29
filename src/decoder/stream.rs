@@ -2527,6 +2527,26 @@ mod tests {
         assert_eq!("End of image has been reached", format!("{err}"));
     }
 
+    /// Polling after `Reader.finish` must report the end of the image, not
+    /// panic. `finish` used to zero `remaining_frames` while leaving the
+    /// subframe unread, so `next_frame_info` computed `0 - 1`.
+    #[test]
+    fn test_polling_after_finish_without_reading_a_frame() {
+        let mut png = Vec::new();
+        write_noncompressed_png(&mut png, 16, 1024);
+        let decoder = Decoder::new(Cursor::new(&png));
+        let mut reader = decoder.read_info().unwrap();
+
+        reader.finish().unwrap();
+
+        let err = reader.next_frame_info().unwrap_err();
+        assert!(matches!(&err, DecodingError::Parameter(_)), "{err:?}");
+        let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+        let err = reader.next_frame(&mut buf).unwrap_err();
+        assert!(matches!(&err, DecodingError::Parameter(_)), "{err:?}");
+        assert!(reader.next_row().unwrap().is_none());
+    }
+
     /// Writes an acTL chunk.
     /// See https://wiki.mozilla.org/APNG_Specification#.60acTL.60:_The_Animation_Control_Chunk
     fn write_actl(w: &mut impl Write, animation: &crate::AnimationControl) {

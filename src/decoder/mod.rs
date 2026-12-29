@@ -343,7 +343,7 @@ impl<R: BufRead> Reader<R> {
             self.remaining_frames
         } else {
             // One remaining frame will be consumed by the `finish_decoding` call below.
-            self.remaining_frames - 1
+            self.remaining_frames.saturating_sub(1)
         };
         if remaining_frames == 0 {
             return Err(DecodingError::Parameter(
@@ -594,7 +594,13 @@ impl<R: BufRead> Reader<R> {
             ));
         }
 
+        // Leave the reader in the same terminal state as decoding the last
+        // frame does, whether or not the rest of the input parses. Without
+        // this, `remaining_frames` is 0 while the subframe still looks
+        // unread, and `next_frame_info` subtracts the unread frame from 0.
         self.remaining_frames = 0;
+        self.subframe.consumed_and_flushed = true;
+        self.subframe.current_interlace_info = None;
         self.decoder.read_until_end_of_input()?;
 
         self.finished = true;

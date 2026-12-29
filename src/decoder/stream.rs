@@ -646,15 +646,23 @@ impl StreamingDecoder {
     }
 
     /// Resets the StreamingDecoder
+    ///
+    /// The decoding options and the remaining [`Limits`] budget are kept; everything that
+    /// describes a position within a PNG stream is cleared.
     pub fn reset(&mut self) {
         self.state = Some(State::new_u32(U32ValueKind::Signature1stU32));
+        self.current_chunk.type_ = ChunkType([0; 4]);
         self.current_chunk.crc = Crc32::new();
         self.current_chunk.remaining = 0;
         self.current_chunk.raw_bytes.clear();
+        self.current_chunk.action = ChunkAction::Process;
         self.inflater.reset();
         self.info = None;
         self.current_seq_no = None;
         self.have_idat = false;
+        self.have_iccp = false;
+        self.ready_for_idat_chunks = true;
+        self.ready_for_fdat_chunks = false;
     }
 
     /// Provides access to the inner `info` field
@@ -2110,6 +2118,7 @@ impl Default for StreamingDecoder {
 mod tests {
     use super::ScaledFloat;
     use super::SourceChromaticities;
+    use super::StreamingDecoder;
     use crate::chunk::ChunkType;
     use crate::test_utils::*;
     use crate::{
@@ -2525,6 +2534,50 @@ mod tests {
         let err = reader.finish().unwrap_err();
         assert!(matches!(&err, DecodingError::Parameter(_)));
         assert_eq!("End of image has been reached", format!("{err}"));
+    }
+
+    /// Tests that a `StreamingDecoder` can decode a second image after [`StreamingDecoder::reset`].
+    #[test]
+    fn test_reset_between_two_images() {
+        let png = {
+            let mut iccp = Vec::new();
+            iccp.extend_from_slice(b"profile");
+            iccp.push(0); // keyword separator
+            iccp.push(0); // compression method
+            iccp.extend_from_slice(&store_only_zlib(&[0x11; 32]));
+
+            let mut png = Vec::new();
+            write_png_sig(&mut png);
+            write_rgba8_ihdr_with_width(&mut png, 4);
+            write_chunk(&mut png, b"iCCP", &iccp);
+            write_rgba8_idats(&mut png, 4, 1024);
+            write_iend(&mut png);
+            png
+        };
+
+        fn decode(decoder: &mut StreamingDecoder, mut data: &[u8]) -> Result<(), DecodingError> {
+            while !data.is_empty() {
+                let (consumed, _) = decoder.update(data, None)?;
+                data = &data[consumed..];
+            }
+            Ok(())
+        }
+
+        let mut decoder = StreamingDecoder::new();
+        decode(&mut decoder, &png).unwrap();
+        assert_eq!(
+            decoder.info().unwrap().icc_profile.as_deref(),
+            Some(&[0x11; 32][..])
+        );
+
+        decoder.reset();
+        assert!(decoder.info().is_none());
+
+        decode(&mut decoder, &png).unwrap();
+        assert_eq!(
+            decoder.info().unwrap().icc_profile.as_deref(),
+            Some(&[0x11; 32][..])
+        );
     }
 
     /// Writes an acTL chunk.

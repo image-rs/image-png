@@ -65,6 +65,10 @@
 
 ### API Breaking Changes
 
+* The decoder no longer populates `Info::source_gamma` or
+  `Info::source_chromaticities`. Use `Info::gamma()` and `Info::chromaticities()`
+  for values that account for `sRGB`, or `Info::gama_chunk` and
+  `Info::chrm_chunk` for the decoded chunks themselves.
 * Removed deprecated `Info::encode` and `Encoder::set_srgb` methods.
 * Improved the compression settings API for encoding.
 * `Decoder` now requires a reader that implements `Seek` and `BufRead` traits.

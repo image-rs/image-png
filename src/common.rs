@@ -702,21 +702,23 @@ pub struct Info<'a> {
     /// The image's `PLTE` chunk, if present; contains the RGB channels (in that order) of the image's palettes, 3 bytes per entry (1 per channel).
     pub palette: Option<Cow<'a, [u8]>>,
     /// The contents of the image's gAMA chunk, if present.
-    /// Prefer `source_gamma` to also get the derived replacement gamma from sRGB chunks.
+    /// Use [`Info::gamma`] to account for an overriding `sRGB` chunk.
     pub gama_chunk: Option<ScaledFloat>,
     /// The contents of the image's `cHRM` chunk, if present.
-    /// Prefer `source_chromaticities` to also get the derived replacements from sRGB chunks.
+    /// Use [`Info::chromaticities`] to account for an overriding `sRGB` chunk.
     pub chrm_chunk: Option<SourceChromaticities>,
     /// The contents of the image's `bKGD` chunk, if present.
     pub bkgd: Option<Cow<'a, [u8]>>,
 
     pub frame_control: Option<FrameControl>,
     pub animation_control: Option<AnimationControl>,
-    /// Gamma of the source system.
-    /// Set by both `gAMA` as well as to a replacement by `sRGB` chunk.
+    /// Gamma to write to the `gAMA` chunk when encoding.
+    /// With `sRGB`, only the standard fallback gamma is written.
+    /// The decoder leaves this field unset. Use [`Info::gamma`] when reading.
     pub source_gamma: Option<ScaledFloat>,
-    /// Chromaticities of the source system.
-    /// Set by both `cHRM` as well as to a replacement by `sRGB` chunk.
+    /// Chromaticities to write to the `cHRM` chunk when encoding.
+    /// With `sRGB`, only the standard fallback chromaticities are written.
+    /// The decoder leaves this field unset. Use [`Info::chromaticities`] when reading.
     pub source_chromaticities: Option<SourceChromaticities>,
     /// The rendering intent of an SRGB image.
     ///
@@ -853,7 +855,8 @@ impl Info<'_> {
             .raw_row_length_from_width(self.bit_depth, width)
     }
 
-    /// Gamma dependent on sRGB chunk
+    /// Returns the approximate gamma for sRGB if an `sRGB` chunk is present,
+    /// otherwise the decoded [`gAMA` chunk](Self::gama_chunk), if any.
     pub fn gamma(&self) -> Option<ScaledFloat> {
         if self.srgb.is_some() {
             Some(crate::srgb::substitute_gamma())
@@ -862,7 +865,8 @@ impl Info<'_> {
         }
     }
 
-    /// Chromaticities dependent on sRGB chunk
+    /// Returns the sRGB chromaticities if an `sRGB` chunk is present,
+    /// otherwise the decoded [`cHRM` chunk](Self::chrm_chunk), if any.
     pub fn chromaticities(&self) -> Option<SourceChromaticities> {
         if self.srgb.is_some() {
             Some(crate::srgb::substitute_chromaticities())

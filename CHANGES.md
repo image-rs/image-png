@@ -9,6 +9,13 @@
 
 ### Fixes
 
+* `StreamingDecoder::reset` now clears all of the per-stream state, so the same
+  decoder can be used for a second image. It previously left the current chunk
+  type, the chunk action, `have_iccp` and the `IDAT`/`fdAT` sequence flags
+  behind, which made the next stream's first `IDAT` fail with
+  `UnexpectedRestartOfDataChunkSequence` and dropped its `iCCP` chunk as a
+  duplicate.
+
 * Reject `Encoder::with_info` calls whose `info.interlaced` is `true` with
   a clear `InterlacedEncodingUnsupported` format error. Previously the IHDR
   was written with `interlace_method = 1` but `write_image_data` wrote
